@@ -30,12 +30,13 @@ function debounce(func, wait) {
 
     let timeout;
     return function executedFunction(...args) {
-        const later = () => {
-            clearTimeout(timeout);
-            func(...args);
-        };
-        clearTimeout(timeout);
-        timeout = setTimeout(later, wait);
+        const later = () => func(...args);
+        const hasLiveTimers = typeof AppConfig !== 'undefined'
+            && typeof AppConfig.setLiveTimeout === 'function'
+            && typeof AppConfig.clearLiveTimeout === 'function';
+        if (hasLiveTimers) AppConfig.clearLiveTimeout(timeout);
+        else clearTimeout(timeout);
+        timeout = hasLiveTimers ? AppConfig.setLiveTimeout(later, wait) : setTimeout(later, wait);
     };
 }
 
@@ -144,7 +145,7 @@ function validateAndCorrectInput(inputElement, min, max, defaultValue, onRecalc)
         return;
     }
 
-    value = parseFloat(value);
+    value = parseNumericInput(value);
 
     // Validate that it's a number
     if (isNaN(value)) {
@@ -192,22 +193,23 @@ function calculateDamage(enemy, enemyFormElement) {
     const enemyInputs = collectEnemyInputValues(enemy, enemyFormElement);
     const enemyAtkResults = calculateEnemyATK(enemy.formula, enemyInputs);
 
-    // --- Enemy properties: type/class from typeIcon, DEF-ignore from output labels ---
+    // --- Enemy properties: type/class from typeIcon, DEF modifiers from the output
+    //     (dynamic _mods → explicit data fields → label fallback) ---
     const enemyInfo = getEnemyInfoFromIcon(enemy.typeIcon);
     const enemyProps = {
         enemy_type:  enemyInfo.type,
         enemy_class: enemyInfo.class,
     };
     if (enemy.outputs && Array.isArray(enemy.outputs)) {
+        const attackMods = (enemyAtkResults && enemyAtkResults._mods) || null;
         for (const output of enemy.outputs) {
-            const dynamicLabel = (enemyAtkResults._labels && enemyAtkResults._labels[output.id]) ? enemyAtkResults._labels[output.id] : output.label;
-            const defIgnorePct = extractDefIgnoreFromLabel(dynamicLabel);
-            if (defIgnorePct > 0) {
-                enemyProps[output.id + '_def_ignore'] = defIgnorePct; // raw %
+            if (!output || !output.id) continue;
+            const mods = getOutputDefModifiers(output, attackMods ? attackMods[output.id] : null);
+            if (mods.defIgnore > 0) {
+                enemyProps[output.id + '_def_ignore'] = mods.defIgnore; // raw %
             }
-            const defLowerPct = extractDefLowerFromLabel(dynamicLabel);
-            if (defLowerPct > 0) {
-                enemyProps[output.id + '_def_lower'] = defLowerPct; // raw %
+            if (mods.defLower > 0) {
+                enemyProps[output.id + '_def_lower'] = mods.defLower; // raw %
             }
         }
     }
@@ -245,7 +247,7 @@ function parseCharInputValue(inputId, defaultValue) {
     if (!el) return defaultValue;
     if (el.type === 'checkbox') return el.checked;
     if (el.tagName === 'SELECT') return el.value;
-    const val = parseFloat(el.value);
+    const val = parseNumericInput(el.value);
     return isNaN(val) ? defaultValue : val;
 }
 
@@ -319,7 +321,7 @@ function displayDamageResults(enemy, damageResults, enemyAtkResults) {
         const msg = document.createElement('div');
         msg.style.color = 'var(--color-text-muted)';
         msg.style.fontSize = '0.85rem';
-        msg.textContent = 'No damage calculated';
+        msg.textContent = 'No damage calculated — check the enemy ATK and character stats.';
         valuesGrid.appendChild(msg);
     } else {
         for (const [damageKey, value] of Object.entries(damageResults)) {
@@ -392,25 +394,30 @@ function getEnemyInfoFromIcon(typeIconPath) {
 }
 
 /**
- * Parse DEF-ignore percentage from an output label.
- * Handles labels such as "Super ATK (ignores 70% DEF)".
- * @param {string} label
- * @returns {number} 0–100
+ * DEF modifiers (DEF-ignore / DEF-lowering) for one attack output.
+ *
+ * Resolution order:
+ *  1. dynamic value returned by the formula as `_mods[outputId]`
+ *     (e.g. a crit that only starts on turn 4);
+ *  2. explicit output field in js/data.js (`defIgnore`, `defLower`).
+ *
+ * Label text is NOT parsed here: it is player-facing copy, kept in sync with
+ * the explicit fields by scripts/validate-data.js.
+ *
+ * @param {Object} output - output definition ({ id, label, defIgnore?, defLower? })
+ * @param {{defIgnore?: number, defLower?: number}|null} [dynamicMods]
+ * @returns {{defIgnore: number, defLower: number}}
  */
-function extractDefIgnoreFromLabel(label) {
-    const match = (label || '').match(/ignores?\s+(\d+)%/i);
-    return match ? parseInt(match[1], 10) : 0;
-}
-
-/**
- * Parse DEF-lower percentage from an output label.
- * Handles labels such as "Super ATK (lowers 40% stacked DEF for 1 turn)".
- * @param {string} label
- * @returns {number} 0–100
- */
-function extractDefLowerFromLabel(label) {
-    const match = (label || '').match(/lowers?\s+(\d+)%\s*(?:stacked\s+)?def/i);
-    return match ? parseInt(match[1], 10) : 0;
+function getOutputDefModifiers(output, dynamicMods) {
+    const pick = (dynamicValue, explicitValue) => {
+        if (typeof dynamicValue === 'number' && dynamicValue > 0) return dynamicValue;
+        if (typeof explicitValue === 'number' && explicitValue > 0) return explicitValue;
+        return 0;
+    };
+    return {
+        defIgnore: pick(dynamicMods && dynamicMods.defIgnore, output && output.defIgnore),
+        defLower:  pick(dynamicMods && dynamicMods.defLower,  output && output.defLower),
+    };
 }
 
 /**
@@ -439,8 +446,9 @@ function setupInputValidation(inputField, min, max, defaultValue, onRecalc) {
         const value = this.value.trim();
 
         // Clear previous timeout
-        if (validationTimeout) {
-            clearTimeout(validationTimeout);
+        if (validationTimeout !== null) {
+            AppConfig.clearLiveTimeout(validationTimeout);
+            validationTimeout = null;
         }
 
         // Empty input: use default and recalculate immediately
@@ -450,16 +458,16 @@ function setupInputValidation(inputField, min, max, defaultValue, onRecalc) {
             return;
         }
 
-        const numValue = parseFloat(value);
+        const numValue = parseNumericInput(value);
 
         // Valid number within range: recalculate immediately
         if (!isNaN(numValue) && numValue >= min && numValue <= max) {
             this.style.borderColor = AppConfig.inputValidation.normalBorderColor;
             onRecalc();
         } else {
-            // Invalid value: show error styling and schedule correction
+            // Invalid value: show error styling and schedule correction (page timer)
             this.style.borderColor = AppConfig.inputValidation.errorBorderColor;
-            validationTimeout = setTimeout(() => {
+            validationTimeout = AppConfig.setLiveTimeout(() => {
                 validateAndCorrectInput(this, min, max, defaultValue, onRecalc);
             }, AppConfig.inputCorrectionDelay);
         }
@@ -482,27 +490,27 @@ function setupCharacterInputListeners() {
     if (!panel || panel.dataset.listenersAttached) return;
     panel.dataset.listenersAttached = '1';
 
-    const charInputIds = [
-        'char_defense', 'char_stacked_def', 'char_damage_reduction',
-        'char_type', 'char_class', 'char_type_def_boost', 'char_passive_guard',
-    ];
+    const charInputIds = (typeof CHARACTER_INPUT_IDS !== 'undefined')
+        ? CHARACTER_INPUT_IDS
+        : ['char_defense', 'char_stacked_def', 'char_damage_reduction',
+           'char_type', 'char_class', 'char_type_def_boost', 'char_passive_guard'];
 
     charInputIds.forEach(inputId => {
         const el = panel.querySelector(`#${inputId}`) || document.getElementById(inputId);
         if (!el) return;
 
         const saveToSession = () => {
-            if (el.type === 'checkbox') {
-                sessionStorage.setItem('charInput_' + inputId, el.checked ? '__true__' : '__false__');
-            } else {
-                sessionStorage.setItem('charInput_' + inputId, el.value);
-            }
+            if (typeof storeCharacterValue === 'function') { storeCharacterValue(el); return; }
+            try {
+                sessionStorage.setItem('charInput_' + inputId,
+                    el.type === 'checkbox' ? (el.checked ? '__true__' : '__false__') : el.value);
+            } catch (error) { /* ignore */ }
         };
 
         const recalcAll = debounce(() => {
             document.querySelectorAll('[id^="enemy-form-"]').forEach(form => {
                 const enemy = findEnemyById(form.id.replace('enemy-form-', ''));
-                if (enemy) calculateDamage(enemy, enemyForm);
+                if (enemy) calculateDamage(enemy, form);
             });
         }, 150);
 
@@ -585,7 +593,7 @@ function recalculatePhaseEnemies(phase) {
 
 /**
  * Top-most ancestor of an element. Needed because pages are rendered into a
- * detached container first (performPageTransition) — document.getElementById
+ * detached container first (page render) — document.getElementById
  * cannot see detached nodes, but the detached root can be queried directly.
  * @param {HTMLElement} el - Any element in the (possibly detached) tree
  * @returns {HTMLElement|null} Root element or null
@@ -611,7 +619,7 @@ function readInputValue(def, ownerId, scopeEl) {
     if (def.type === 'checkbox') return el.checked;
     const raw = el.value.trim();
     if (raw === '') return def.default ?? AppConfig.defaults.emptyInputValue;
-    const parsed = parseFloat(raw);
+    const parsed = parseNumericInput(raw);
     return isNaN(parsed) ? (def.default ?? AppConfig.defaults.emptyInputValue) : parsed;
 }
 
@@ -735,7 +743,10 @@ function formatDmgRange(range) {
 /**
  * Compute damage taken for all 10 enemy type/class combinations.
  * Single ATK value (no normal vs super split).
- * When isCrit=true the ATK is multiplied by 1.5 (DC-only rule).
+ * Uses the shared damage engine from damage-formulas.js (computeAttackDamage /
+ * getEffectiveDefense): crits multiply the pre-crit ATK by 1.5 and the effective
+ * DEF is baseDEF / (1 + stacked%) × (1 + stacked% − defLower%).
+ * DEF lowering applies to every attack here (no normal/super split).
  *
  * @param {{ enemy_atk, enemy_def_lower, enemy_crit, enemy_def_ignore }} enemyInputs
  * @param {{ char_type, char_class, char_defense, char_stacked_def,
@@ -748,8 +759,6 @@ function calculateStandaloneDamage(enemyInputs, charInputs) {
     const defLowerPct  = enemyInputs.enemy_def_lower  || 0;
     const isCrit       = !!enemyInputs.enemy_crit;
     const defIgnorePct = isCrit ? (enemyInputs.enemy_def_ignore || 0) : 0;
-    // DC-only: critting enemy has 1.5× ATK
-    const atk          = isCrit ? baseAtk * 1.5 : baseAtk;
 
     const baseDEF         = charInputs.char_defense          || 0;
     const stackedDefPct   = charInputs.char_stacked_def      || 0;
@@ -759,42 +768,22 @@ function calculateStandaloneDamage(enemyInputs, charInputs) {
     const charType        = (charInputs.char_type  || 'STR').toUpperCase();
     const charClass       = charInputs.char_class || 'Super';
 
-    const totalDEF  = baseDEF * (1 + stackedDefPct / 100);
-    // DEF lowering applies at all times in the DC (no super/normal distinction)
-    const effDEF    = defLowerPct > 0 ? totalDEF * (1 - defLowerPct / 100) : totalDEF;
-    const dmgMult   = 1 - dmgReductionPct / 100;
+    const effectiveDEF = getEffectiveDefense(baseDEF, stackedDefPct, defLowerPct);
 
     const TYPES   = ['STR', 'PHY', 'INT', 'TEQ', 'AGL'];
     const CLASSES = ['Super', 'Extreme'];
 
     const computeDmg = (atkVal, relation, sameClass) => {
-        const defAfterIgnore = effDEF * (1 - defIgnorePct / 100);
-        let dmg;
-        if (passiveGuard) {
-            let guardMulti = 0.80;
-            if (relation === 'disadvantage') guardMulti -= typeDefBoostLv * 0.01;
-            const defForGuard = isCrit ? defAfterIgnore : effDEF;
-            dmg = (atkVal * guardMulti * dmgMult - defForGuard) * 0.5;
-        } else if (isCrit) {
-            const typeMulti = relation === 'disadvantage'
-                ? (sameClass ? 0.90 - typeDefBoostLv * 0.01 : 1.00 - typeDefBoostLv * 0.01)
-                : 1.00;
-            dmg = atkVal * typeMulti * dmgMult - defAfterIgnore;
-        } else if (relation === 'disadvantage') {
-            const typeMulti = sameClass ? 0.90 : 1.00;
-            dmg = (atkVal * (typeMulti - typeDefBoostLv * 0.01) * dmgMult - effDEF) * 0.5;
-        } else {
-            const typeMulti = relation === 'advantage'
-                ? (sameClass ? 1.25 : 1.50)
-                : (sameClass ? 1.00 : 1.15);
-            dmg = atkVal * typeMulti * dmgMult - effDEF;
-        }
+        const dmg = computeAttackDamage({
+            atk: atkVal, relation, sameClass, isCrit, defIgnorePct,
+            effectiveDEF, dmgReductionPct, typeDefBoostLv, passiveGuard,
+        });
         return dmg <= 0 ? 'DD' : Math.round(dmg);
     };
 
     const makeRange = (relation, sameClass) => ({
-        min: computeDmg(atk,        relation, sameClass),
-        max: computeDmg(atk * 1.03, relation, sameClass),
+        min: computeDmg(baseAtk, relation, sameClass),
+        max: computeDmg(baseAtk * 1.03, relation, sameClass),
     });
 
     const results = {};
@@ -829,8 +818,6 @@ function renderStandaloneDamageResults(container, results, isCrit) {
     if (isCrit) {
         const critNote = document.createElement('p');
         critNote.style.cssText = 'font-size:0.75rem;color:var(--color-text-muted);margin-bottom:12px;line-height:1.5';
-        critNote.textContent = '\u24D8 Crit active: enemy ATK \u00D71.5, DEF ignored by ' + (results['STR_Super'] ? '' : '') + '% shown below.';
-        // Rewrite once we know the ignore pct — but it's already baked into the numbers.
         critNote.textContent = '\u24D8 Crit active: enemy ATK \u00D71.5. DEF ignore already applied to values.';
         container.appendChild(critNote);
     }

@@ -16,6 +16,11 @@
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
 
+  /* Event artwork stays readable on tablets: fewer, larger tiles */
+  #events-grid {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+
   #enemy-forms-container .enemy-form {
     flex-basis: 260px;
   }
@@ -37,18 +42,29 @@
   }
 
   .phase-tabs-container {
-    gap: 8px;
-    padding: 12px;
+    gap: 6px;
+    padding: 8px;
+    margin-bottom: 10px;
   }
 
   .phase-tab {
-    padding: 10px 16px;
-    font-size: 0.9rem;
+    padding: 7px 12px;
+    font-size: 0.82rem;
   }
 
   .card-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: 10px;
+  }
+
+  /* Event tiles stay compact on tablets: more events per row */
+  #events-grid {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  }
+
+  #events-grid .event-card {
+    width: 100%;
+    max-width: 100%;
   }
 
   .favorites-grid {
@@ -78,7 +94,10 @@
   }
 
   .breadcrumb {
-    font-size: 0.85rem;
+    display: inline-block;
+    width: auto;
+    max-width: 100%;
+    font-size: 0.82rem;
     padding: 10px 14px;
   }
 }
@@ -109,13 +128,13 @@
 
   .phase-tabs-container {
     gap: 6px;
-    padding: 10px;
-    margin-bottom: 18px;
+    padding: 6px;
+    margin-bottom: 8px;
   }
 
   .phase-tab {
-    padding: 9px 12px;
-    font-size: 0.85rem;
+    padding: 6px 10px;
+    font-size: 0.78rem;
     border-radius: 6px;
   }
 
@@ -128,8 +147,36 @@
   }
 
   .card-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .stage-card .card-content,
+  .battle-card .card-content {
+    gap: 4px;
+    padding: 2px;
+  }
+
+  .stage-card .card-title,
+  .battle-card .card-title {
+    font-size: 0.82rem;
+    line-height: 1.25;
+  }
+
+  .stage-card .card-meta,
+  .battle-card .card-meta {
+    font-size: 0.66rem;
+  }
+
+  /* Phones: compact 3-column event grid */
+  #events-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .event-card {
+    width: 100%;
+    max-width: 100%;
   }
 
   .favorites-grid {
@@ -138,35 +185,36 @@
   }
 
   .card {
-    min-height: 100px;
-    padding: 10px;
+    min-height: 0;
+    padding: 6px;
   }
 
   #enemy-forms-container {
-    gap: 14px;
-    padding: 0 8px;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 0;
   }
 
   #enemy-forms-container .enemy-form {
-    flex: 1 1 100%;
     max-width: 100%;
   }
 
   .enemy-form {
-    padding: 18px 14px;
+    padding: 12px 10px;
     max-width: 100%;
   }
 
   .back-button {
-    width: 100%;
-    text-align: center;
-    padding: 12px;
+    width: auto;
+    text-align: left;
+    padding: 8px 10px;
+    font-size: 0.78rem;
   }
 
   .breadcrumb {
-    display: block;
-    width: 100%;
-    font-size: 0.82rem;
+    display: inline-block;
+    width: auto;
+    max-width: 100%;
   }
 
   .favorites-section {
@@ -189,45 +237,21 @@
 
   .dc-recent-grid {
     grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .dc-recent-boss {
+    padding: 8px;
   }
 
   .dc-character-jump {
     right: 14px;
     bottom: 14px;
-    width: 38px;
-    height: 38px;
+    width: 42px;
+    height: 42px;
   }
 
-  .dc-boss-search-result {
-    width: 100%;
-    max-width: calc(100vw - 24px);
-    box-sizing: border-box;
-    min-height: 54px;
-    gap: 8px;
-    padding: 5px 8px;
-  }
-
-  .dc-search-enemy-image {
-    width: 38px;
-    height: 38px;
-    flex-basis: 38px;
-  }
-
-  .dc-boss-search-result .dc-search-enemy-image {
-    width: 38px;
-    height: 38px;
-  }
-
-  .dc-search-event-title {
-    font-size: 0.74rem;
-  }
-
-  .dc-search-location {
-    font-size: 0.64rem;
-  }
-
-  .dc-boss-workspace,
-  .dc-boss-search-results {
+  .dc-boss-workspace {
     width: 100%;
     max-width: 100%;
     overflow-x: hidden;
@@ -242,13 +266,21 @@
     width: 100%;
   }
 
-  .dc-boss-visual-row {
-    align-items: stretch;
-    flex-direction: column;
+  .dc-subtab {
+    flex: 1 1 auto;
   }
 
   .dc-boss-damage-values {
     width: 100%;
+  }
+
+  .dc-benchmark-inputs {
+    gap: 8px;
+  }
+
+  .dc-benchmark-inputs > strong,
+  .dc-benchmark-defeated-title {
+    grid-column: 1 / -1;
   }
 }
 
@@ -372,5 +404,89 @@
   .dc-td-dmg {
     font-size: 0.8rem;
     white-space: normal;
+  }
+}
+
+/* =====================================================
+   HORIZONTAL OVERFLOW GUARDS — every page
+   Flex/grid children default to min-width:auto, so a single
+   long label (or a fixed-size image) can stretch its track
+   past the viewport. Let them shrink, clamp media, and clip
+   any leftover sideways overflow at the document level.
+   ===================================================== */
+html,
+body {
+  overflow-x: hidden;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+.dc-panels > *,
+.dc-card,
+.dc-results-section,
+.dc-boss-workspace,
+.dc-boss-result,
+.dc-recent-boss,
+.dc-boss-damage-values,
+.dc-recent-damage-columns,
+.dc-recent-info,
+.enemy-form,
+.result,
+.card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* =====================================================
+   DAMAGE CALCULATOR — SMALL SCREENS
+   ===================================================== */
+@media (max-width: 768px) {
+  .dc-recent-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 576px) {
+  .dc-recent-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .dc-recent-boss {
+    padding: 8px;
+  }
+
+  .dc-recent-damage-columns {
+    gap: 8px;
+  }
+
+  /* Damage columns always stack on phones */
+  .dc-boss-damage-values {
+    grid-template-columns: 1fr;
+  }
+
+  .dc-boss-note,
+  .dc-boss-meta,
+  .dc-recent-result .dc-boss-meta {
+    font-size: 0.74rem;
+  }
+
+  .dc-character-jump {
+    right: 14px;
+    bottom: 14px;
+    width: 42px;
+    height: 42px;
+    font-size: 1.3rem;
+  }
+}
+
+@media (max-width: 400px) {
+  .dc-recent-damage-columns {
+    grid-template-columns: 1fr;
   }
 }

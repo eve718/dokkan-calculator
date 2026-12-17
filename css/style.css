@@ -156,6 +156,8 @@ h2 {
   flex-direction: column;
   justify-content: flex-end;
   border: 1px solid rgba(99, 179, 237, 0.2);
+  text-decoration: none;
+  color: inherit;
 }
 
 .card::before {
@@ -632,45 +634,6 @@ select:focus {
 
 /* Fade-in animation for search results — removed for performance */
 
-/* Custom tooltip styling */
-.card {
-  position: relative;
-  overflow: visible;
-}
-
-.card-tooltip {
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  background-color: #1a202c;
-  color: #f7fafc;
-  padding: 8px 12px;
-  border-radius: 6px;
-  font-size: 0.85rem;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  z-index: 1000;
-  margin-bottom: 8px;
-  border: 1.5px solid #4a5568;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
-
-.card-tooltip::before {
-  content: '';
-  position: absolute;
-  bottom: -6px;
-  left: 50%;
-  transform: translateX(-50%);
-  border: 6px solid transparent;
-  border-top-color: #1a202c;
-}
-
-.card:hover .card-tooltip {
-  opacity: 1;
-}
-
 /* Enemy forms container section heading */
 #enemy-forms-container h3 {
   margin-bottom: 15px;
@@ -760,17 +723,7 @@ footer p {
 }
 
 .page-content {
-  opacity: 0;
-  transition: opacity 0.3s ease;
-  position: absolute;
   width: 100%;
-  top: 0;
-  left: 0;
-}
-
-.page-content.active {
-  opacity: 1;
-  position: relative;
 }
 
 /* ===== HEADER CONTROLS ===== */
@@ -955,110 +908,6 @@ footer p {
   font-size: 1.1em;
 }
 
-/* ===== TUTORIAL OVERLAY ===== */
-.tutorial-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.7);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10000;
-}
-
-.tutorial-content {
-  background: linear-gradient(135deg, #1a202c 0%, #2d3748 100%);
-  border-radius: 16px;
-  padding: 40px;
-  max-width: 600px;
-  width: 90%;
-  max-height: 80vh;
-  overflow-y: auto;
-  position: relative;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-}
-
-.tutorial-close {
-  position: absolute;
-  top: 15px;
-  right: 15px;
-  background: transparent;
-  border: none;
-  color: var(--color-text-muted);
-  font-size: 1.8rem;
-  cursor: pointer;
-  transition: color 0.2s;
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.tutorial-close:hover {
-  color: var(--color-accent);
-}
-
-.tutorial-content h2 {
-  font-size: 1.8rem;
-  margin-bottom: 25px;
-  color: var(--color-accent-light);
-  border: none;
-  padding: 0;
-}
-
-.tutorial-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
-  margin-bottom: 25px;
-}
-
-.tutorial-step {
-  display: flex;
-  gap: 15px;
-  padding: 12px;
-  background: rgba(99, 179, 237, 0.1);
-  border-radius: 8px;
-  border-left: 3px solid var(--color-accent);
-}
-
-.step-number {
-  min-width: 32px;
-  width: 32px;
-  height: 32px;
-  background: var(--color-accent);
-  color: #1a202c;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.tutorial-step p {
-  margin: 0;
-  color: var(--color-text);
-  line-height: 1.5;
-}
-
-.tutorial-start {
-  width: 100%;
-  padding: 14px;
-  background: linear-gradient(135deg, #63b3ed 0%, #4b93d4 100%);
-  border: none;
-  color: white;
-  font-weight: 600;
-  font-size: 1rem;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
 /* ===== ADVANCED SEARCH FILTERS ===== */
 .search-filters {
   display: flex;
@@ -1181,8 +1030,6 @@ input[type="number"] {
 }
 
 /* Animation/helper classes — transitions removed for mobile performance */
-.fade-in {}
-.fade-out {}
 .slide-in-right {}
 .slide-out-left {}
 .scale-in {}
@@ -1438,11 +1285,6 @@ input[type="number"] {
 }
 
 /* Animation container for page transitions */
-.animation-container {
-  position: relative;
-  width: 100%;
-}
-
 /* Input validation styles */
 .form-input.valid {
   border-color: #2ed573;
@@ -1669,6 +1511,8 @@ footer::before {
    ===================================================== */
 .tools-section {
   margin-top: 24px;
+  /* keep the Damage Calculator tool card well clear of the "Events" title */
+  margin-bottom: 30px;
 }
 
 .tools-section-title {
@@ -1692,6 +1536,8 @@ footer::before {
   cursor: pointer;
   transition: background 0.18s, border-color 0.18s, transform 0.18s;
   max-width: 480px;
+  text-decoration: none;
+  color: inherit;
 }
 
 .tool-card:hover {
@@ -1804,61 +1650,189 @@ footer::before {
   margin: 8px 0 14px;
 }
 
+/* Compact recent-mode cards: as many as fit, one screen per type/class row.
+   The track is wide enough that the damage values never need to overflow. */
 .dc-recent-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.dc-recent-boss,
-.dc-selected-boss {
-  margin-top: 14px;
-  padding: 14px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: rgba(55, 65, 81, 0.42);
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 8px;
 }
 
 .dc-recent-boss {
-  padding: 10px 12px;
-  margin-top: 10px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: rgba(55, 65, 81, 0.42);
 }
 
 .dc-recent-grid .dc-recent-boss {
   margin-top: 0;
 }
 
-.dc-recent-boss .dc-boss-controls {
-  margin-bottom: 8px;
+.dc-recent-boss .dc-boss-result {
+  /* the <section> already provides the padding — keep the card tight */
+  margin-top: 0;
+  padding-top: 0;
 }
 
-.dc-recent-boss .dc-boss-result {
-  margin-top: 8px;
-  padding-top: 8px;
+.dc-benchmark-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 5px 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(99, 179, 237, 0.12);
+}
+
+.dc-benchmark-inputs > strong,
+.dc-benchmark-defeated-title {
+  grid-column: 1 / -1;
+  color: var(--color-text-muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.dc-benchmark-inputs .form-group {
+  min-width: 0;
+  gap: 3px;
+  padding: 0;
+}
+
+.dc-benchmark-inputs .form-group label {
+  margin-bottom: 0;
+  color: var(--color-text-muted);
+  font-size: 0.65rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.dc-benchmark-inputs .form-group input[type="number"],
+.dc-benchmark-inputs .form-group input[type="text"] {
+  min-width: 0;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 6px;
+  border: 1px solid rgba(99, 179, 237, 0.28);
+  border-radius: 5px;
+  color: var(--color-text);
+  background: rgba(26, 32, 44, 0.72);
+  font-size: 0.75rem;
+}
+
+.dc-benchmark-inputs .form-group input[type="number"]::placeholder {
+  color: rgba(160, 174, 192, 0.72);
+}
+
+.dc-benchmark-inputs .form-group input[type="number"]:focus,
+.dc-benchmark-inputs .form-group input[type="text"]:focus {
+  border-color: var(--color-accent);
+  outline: 2px solid rgba(99, 179, 237, 0.18);
+  outline-offset: 1px;
+}
+
+.dc-benchmark-inputs .form-group > div {
+  min-height: 30px;
+  padding: 4px 6px;
+  gap: 5px;
+}
+
+.dc-benchmark-inputs .form-group > div span {
+  font-size: 0.68rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.dc-benchmark-defeated-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  padding: 4px 6px;
+  border: 1px solid rgba(99, 179, 237, 0.18);
+  border-radius: 5px;
+  color: var(--color-text-muted);
+  background: rgba(99, 179, 237, 0.05);
+  font-size: 0.68rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.dc-benchmark-defeated-row input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dc-benchmark-defeated-track {
+  position: relative;
+  display: block;
+  flex: 0 0 27px;
+  width: 27px;
+  height: 16px;
+  border: 1px solid rgba(99, 179, 237, 0.48);
+  border-radius: 9px;
+  background: rgba(45, 55, 72, 0.8);
+}
+
+.dc-benchmark-defeated-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+  transition: left 0.18s ease, background 0.18s ease;
+}
+
+.dc-benchmark-defeated-row.is-checked {
+  border-color: rgba(99, 179, 237, 0.42);
+  color: var(--color-accent);
+  background: rgba(99, 179, 237, 0.12);
+}
+
+.dc-benchmark-defeated-row.is-checked .dc-benchmark-defeated-track {
+  background: rgba(99, 179, 237, 0.55);
+}
+
+.dc-benchmark-defeated-row.is-checked .dc-benchmark-defeated-thumb {
+  left: 14px;
+  background: var(--color-accent);
 }
 
 .dc-recent-result {
+  /* no separator line inside a recent card */
   border-top: 0;
   padding-top: 0;
 }
 
-.dc-recent-boss .dc-boss-visual-row {
-  gap: 10px;
-  margin-top: 6px;
-}
-
-.dc-recent-result-body {
+/* Recent card header: small image + type/class/name + location */
+.dc-recent-head {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  margin-top: 6px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dc-recent-info {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .dc-recent-damage-columns {
   display: grid;
   flex: 1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
+  margin-top: 6px;
 }
 
 .dc-recent-damage-column {
@@ -1878,62 +1852,101 @@ footer::before {
 }
 
 .dc-recent-boss .enemy-image-container {
-  width: 76px;
-  height: 76px;
-  flex: 0 0 76px;
+  margin: 0;
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+}
+
+/* Anything bigger than a phone gets noticeably larger enemy containers */
+@media (min-width: 769px) {
+  .dc-recent-boss .enemy-image-container {
+    width: 76px;
+    height: 76px;
+    flex: 0 0 76px;
+  }
+
+  .dc-recent-grid {
+    grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+  }
 }
 
 .dc-recent-result .dc-boss-meta {
-  margin: 2px 0 0;
-  font-size: 0.68rem;
+  margin: 1px 0 0;
+  font-size: 0.64rem;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .dc-recent-result h3 {
-  font-size: 0.86rem;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .dc-recent-boss .dc-boss-damage-values {
-  gap: 5px;
+  gap: 4px;
 }
 
+/* Damage rows: label and value share a line when they fit, otherwise the value
+   drops onto its own line. Nothing is ever truncated — both are always shown in
+   full, and the row still clips so it can never overlap the other column. */
 .dc-recent-boss .dc-boss-damage-item {
-  padding: 6px 8px;
-}
-
-.dc-recent-passive-summary {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 4px 6px;
+  overflow: hidden;
+  min-width: 0;
 }
 
-.dc-recent-passive-column {
-  padding: 7px 8px;
-  border: 1px solid rgba(99, 179, 237, 0.14);
-  border-radius: 5px;
-  background: rgba(26, 32, 44, 0.35);
+.dc-recent-boss .dc-boss-damage-item span {
+  min-width: 0;
+  font-size: 0.63rem;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.dc-recent-passive-column > strong {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--color-accent-light);
+.dc-recent-boss .dc-boss-damage-item strong {
+  justify-self: end;
+  min-width: 0;
   font-size: 0.72rem;
+  line-height: 1.25;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.dc-recent-passive-row {
+/* Single compact line: only the passive inputs the "Full" column maxes out */
+.dc-recent-passive-summary {
   display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--color-text-muted);
-  font-size: 0.68rem;
-  line-height: 1.35;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 3px 5px;
+  margin-top: 6px;
+  font-size: 0.62rem;
+  line-height: 1.3;
 }
 
-.dc-recent-passive-row b {
-  color: var(--color-text);
-  white-space: nowrap;
+.dc-recent-passive-label {
+  padding-top: 2px;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.dc-recent-passive-chip {
+  max-width: 100%;
+  padding: 2px 7px;
+  border: 1px solid rgba(99, 179, 237, 0.25);
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  background: rgba(99, 179, 237, 0.12);
+  line-height: 1.3;
+  /* full condition text — wraps instead of being cut off */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .dc-boss-image-link {
@@ -1941,167 +1954,53 @@ footer::before {
   flex: 0 0 auto;
 }
 
-.dc-boss-controls {
+/* Sub-section tabs inside the Boss Benchmarks mode */
+.dc-subtabs {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.dc-boss-controls label {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.8rem;
-}
-
-.dc-boss-controls select,
-.dc-boss-search {
-  min-height: 40px;
-  padding: 9px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  color: var(--color-text);
-  background: var(--color-bg);
-}
-
-.dc-boss-search {
-  width: 100%;
-  margin: 8px 0 10px;
-}
-
-.dc-boss-search-results {
-  display: grid;
+  flex-wrap: wrap;
   gap: 6px;
-  max-height: 300px;
-  overflow-y: auto;
+  margin: 0 0 12px;
 }
 
-.dc-boss-search-result {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 100%;
-  min-height: 66px;
-  gap: 10px;
-  padding: 7px 10px;
-  border: 1px solid rgba(99, 179, 237, 0.18);
+.dc-subtab {
+  border: 1px solid rgba(99, 179, 237, 0.28);
   border-radius: 6px;
-  color: var(--color-text);
-  background: rgba(45, 55, 72, 0.7);
-  text-align: left;
-  margin-inline: 0;
+  padding: 6px 12px;
+  color: var(--color-text-muted);
+  background: rgba(74, 85, 104, 0.35);
+  font-size: 0.82rem;
   cursor: pointer;
 }
 
-.dc-boss-search-result,
-.dc-boss-search-result * {
-  text-align: left;
-}
-
-.dc-search-enemy-image {
-  width: 50px;
-  height: 50px;
-  flex: 0 0 50px;
-}
-
-.dc-search-enemy-info {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: left;
-  align-self: flex-start;
-}
-
-.dc-search-enemy-info strong,
-.dc-search-enemy-info span {
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dc-search-enemy-info strong {
-  color: var(--color-text);
-  font-size: 0.82rem;
-}
-
-.dc-search-event-title {
-  display: block;
-  flex: 1 1 auto;
-  color: var(--color-accent-light);
-  font-size: 0.82rem;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.dc-search-location {
-  display: block;
-  flex: 1 1 auto;
-  overflow: hidden;
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dc-search-enemy-info span {
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
-}
-
-.dc-boss-search-result:hover {
+.dc-subtab.active,
+.dc-subtab:hover {
+  color: var(--color-accent);
   border-color: var(--color-accent);
-  background: rgba(99, 179, 237, 0.12);
+  background: rgba(99, 179, 237, 0.14);
 }
 
-.dc-boss-inputs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.dc-boss-inputs .dc-section-label {
-  grid-column: 1 / -1;
-}
-
-.dc-boss-input-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  border: 1px solid rgba(99, 179, 237, 0.14);
-  border-radius: 6px;
-  color: var(--color-text-muted);
-  font-size: 0.78rem;
-}
-
-.dc-boss-input-row span:last-child {
-  color: var(--color-text);
+/* "#n" badge of the Highest Damage Bosses list */
+.dc-recent-rank {
+  display: inline-block;
+  margin-bottom: 2px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--color-bg-dark);
+  background: var(--color-accent);
+  font-size: 0.62rem;
   font-weight: 700;
+  letter-spacing: 0.4px;
 }
 
 .dc-boss-result {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid rgba(99, 179, 237, 0.15);
 }
 
 .dc-boss-result h3 {
   margin: 0;
   color: var(--color-accent-light);
   font-size: 1rem;
-}
-
-.dc-boss-visual-row {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-top: 10px;
 }
 
 .dc-boss-damage-values {
@@ -2215,6 +2114,7 @@ footer::before {
 .dc-th {
   font-size: 0.72rem;
   font-weight: 700;
+
   color: var(--color-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;

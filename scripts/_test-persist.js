@@ -125,7 +125,7 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-for (const f of ['js/config.js', 'js/utilities.js', 'js/data.js', 'js/formulas.js', 'js/damage-formulas.js', 'js/navigation.js', 'js/calculator.js']) {
+for (const f of ['js/config.js', 'js/utilities.js', 'js/data.js', 'js/formulas.js', 'js/damage-formulas.js', 'js/character-panel.js', 'js/benchmarks.js', 'js/navigation.js', 'js/calculator.js', 'js/enemies-page.js', 'js/damage-calculator-page.js']) {
     vm.runInContext(read(f), sandbox, { filename: f });
 }
 
@@ -282,6 +282,58 @@ check('checkbox change event syncs collected values', () => {
     const collected = vm.runInContext(
         `collectEnemyInputValues(findEnemyById('1722001511'))`, sandbox);
     assert(collected.hp_condition === false, `collected hp_condition should be false, got ` + collected.hp_condition);
+});
+
+// 5. Phase snapshot is persisted in sessionStorage (survives reloads / tab switches)
+check('phase input snapshot is persisted in sessionStorage', () => {
+    const raw = sessionStorageMap.get('dokkan_phase_inputs_172200151');
+    assert(!!raw, 'sessionStorage snapshot key missing');
+    const snapshot = JSON.parse(raw);
+    Object.keys(global.__expected).forEach(id => {
+        assert(snapshot[id] !== undefined, `snapshot missing ${id}`);
+        assert(String(snapshot[id].value) === String(global.__expected[id]),
+            `snapshot ${id}: expected ${global.__expected[id]}, got ${snapshot[id].value}`);
+    });
+    const roundtrip = JSON.parse(vm.runInContext(`JSON.stringify(readPhaseInputSnapshot('172200151'))`, sandbox));
+    assert(roundtrip && Object.keys(roundtrip).length > 0, 'readPhaseInputSnapshot returned nothing');
+});
+
+// 6. Page timers: registered timers are cleared on page bootstrap / explicitly
+check('AppConfig live timers: set/clear and clearLiveTimers clears pending page timers', () => {
+    const result = vm.runInContext(`
+        (() => {
+            const realSet = setTimeout;
+            const realClear = clearTimeout;
+            let nextId = 1;
+            const cleared = [];
+            setTimeout = () => nextId++;
+            clearTimeout = (id) => cleared.push(id);
+            try {
+                AppConfig.liveTimers.clear();
+                const id = AppConfig.setLiveTimeout(() => {}, 100);
+                const afterSet = AppConfig.liveTimers.size;
+                AppConfig.clearLiveTimeout(id);
+                const afterClear = AppConfig.liveTimers.size;
+
+                const first = AppConfig.setLiveTimeout(() => {}, 100);
+                const second = AppConfig.setLiveTimeout(() => {}, 200);
+                const beforePage = AppConfig.liveTimers.size;
+                AppConfig.clearLiveTimers();
+                const afterPage = AppConfig.liveTimers.size;
+                return { id, first, second, cleared: cleared.slice(), afterSet, afterClear, beforePage, afterPage };
+            } finally {
+                setTimeout = realSet;
+                clearTimeout = realClear;
+            }
+        })()
+    `, sandbox);
+    assert(result.afterSet === 1, `expected 1 live timer after set, got ${result.afterSet}`);
+    assert(result.afterClear === 0, `expected 0 after clearLiveTimeout, got ${result.afterClear}`);
+    assert(result.cleared.includes(result.id), `clearLiveTimeout should clear its id, cleared: ${JSON.stringify(result.cleared)}`);
+    assert(result.beforePage === 2, `expected 2 pending timers before page change, got ${result.beforePage}`);
+    assert(result.afterPage === 0, `clearLiveTimers should clear pending timers, got ${result.afterPage}`);
+    assert(result.cleared.includes(result.first) && result.cleared.includes(result.second),
+        `clearLiveTimers should clear every pending timer, cleared: ${JSON.stringify(result.cleared)}`);
 });
 
 console.log(failures === 0 ? '\nALL PERSISTENCE TESTS PASSED' : `\n` + failures + ' TEST(S) FAILED');

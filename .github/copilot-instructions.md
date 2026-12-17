@@ -1,45 +1,57 @@
 Project orientation
-- **Purpose:** Single-page calculator for Dokkan Battle players to predict enemy attack damage during fights. Players navigate to their phase, input their fight scenario, and instantly see damage predictions. Results can be copied/shared with other players for help.
-- **Use-case:** Player is fighting a boss → unsure about incoming damage → uses calculator to check → shares results with stronger players for advice
-- **Files to inspect first:** `package.json`, `index.html`, `js/data.js`, `js/formulas.js`, `js/navigation.js`, `js/calculator.js`, `js/app.js`.
+- **Purpose:** Multi-page, runtime-dependency-free vanilla JS calculator for Dokkan Battle players. Look up boss ATK values for a scenario, switch to **My Damage** to compute damage taken by the character, or use the standalone **Damage Calculator** page (Custom ATK + Boss Benchmarks).
+- **Files to inspect first:** `package.json`, `index.html` (home landing) + the other HTML pages (`events.html`, `stages.html`, `battles.html`, `enemies.html`, `damage-calculator.html`), `js/app.js`, `js/config.js`, `js/navigation.js`, `js/benchmarks.js`, `js/character-panel.js`, `js/enemies-page.js`, `js/damage-calculator-page.js`, `js/calculator.js`, `js/damage-formulas.js`, `js/data.js`, `js/formulas.js`, `scripts/validate-data.js`.
+- **Docs:** `README.md`, `docs/DEVELOPER_GUIDE.md` (current), `docs/archive/` (historical only).
 
 How the app is structured
-- **Data-driven core:** `js/data.js` defines `gameData` with nested arrays: events → stages → battles (or legacy phases) → phases → enemies. Each enemy includes `id`, `inputs`, `outputs`, `image`, and `formula` (string id).
-- **Phase-wide inputs:** a phase may define `globalInputs` (same shape as enemy inputs). navigation.js renders them once in a "Phase-wide inputs" panel above the enemy forms (element ids `${phase.id}_${input.id}` via `createPhaseInputsPanel`); calculator.js (`findPhaseByEnemyId` + `collectEnemyInputValues`) merges their values into every enemy's `inputs` object before calling the ATK formula. Changing one recalculates all enemies of the phase (`recalculatePhaseEnemies`).
-- **Defeated enemies:** each enemy form has an ✕ button that marks it defeated (per-phase state persisted in sessionStorage under `dokkan_defeated_<phaseId>`), removing its card from the page; a tray above the forms lists defeated enemies with ↺ resurrect buttons. `collectEnemyInputValues` injects `inputs.defeated_<enemyId> = true` for every defeated enemy of the phase, so any formula can query defeats (e.g. ally-death passives).
-- **Search persistence:** the search-bar query lives in `NavigationState.currentSearch` and survives page navigation; each search page re-applies it on render (`applyEventFilter`/`applyStageFilter`/`applyBattleFilter`). The ✕ button inside the search bar clears both the field and the persisted state.
-- **Formulas:** `js/formulas.js` exposes a `formulaFunctions` object keyed by numeric ids (e.g. `1722001511`) that return results for outputs used by the UI.
-- **UI & routing:** `js/navigation.js` contains SPA navigation functions (`showPage`, `showStagesPage`, `showBattlesPage`, `showEnemiesPage`) and builds DOM nodes dynamically. It expects `gameData` shape from `js/data.js`.
-- **Calculator logic:** `js/calculator.js` reads input DOM elements by id pattern `${enemy.id}_${input.id}`, evaluates `formulaFunctions[enemy.formula]`, and writes results to `${enemy.id}_${output.id}` elements. Input validation and debouncing live here.
-- **Bootstrap:** `js/app.js` runs `showPage('events')` on DOMContentLoaded. Script load order matters: `data.js`, `formulas.js` must be loaded before `navigation.js`/`calculator.js`.
+- **Data-driven core:** `js/data.js` defines `gameData` — events → stages → battles (or legacy `stage.phases`) → phases → enemies. Each enemy: `id`, `name`, `image`, `typeIcon`, `rarityIcon`, `background`, `inputs[]`, `outputs[]`, `formula` (string id). Each phase may define `globalInputs[]` (same shape as enemy inputs).
+- **Scripts are classic globals, no modules; fixed load order in every HTML page:** `js/config.js` → `js/utilities.js` → `dist/data-obfuscated.js` → `dist/formulas-obfuscated.js` → `js/damage-formulas.js` → `js/character-panel.js` → `js/benchmarks.js` → `js/navigation.js` → `js/calculator.js` → `js/enemies-page.js` → `js/damage-calculator-page.js` → `js/app.js`.
+- **Sources vs production bundle:** edit `js/data.js` and `js/formulas.js` (tracked); all HTML pages load `dist/*-obfuscated.js`. `npm run obfuscate` regenerates `dist/`; `npm run verify-dist` checks it matches the sources (`npm test` includes it).
+- **Formulas:** `js/formulas.js` exposes `formulaFunctions` keyed by formula id; each returns numeric outputs for declared `outputs`, optionally `_labels` (per-scenario labels) and `_mods` (per-scenario DEF modifiers: `{ outputId: { defIgnore?, defLower? } | null }`). Crit outputs/formulas return **pre-crit ATK** (no ×1.5) — the engine applies the crit multiplier.
+- **Defeated enemies:** `sessionStorage` key `dokkan_defeated_<phaseId>` (`getDefeatedEnemyIds`/`defeatEnemy`/`resurrectEnemy`); `collectEnemyInputValues` injects `inputs.defeated_<enemyId> = true` for defeated enemies of the phase.
+- **UI & multi-page routing:** static pages — `index.html` home landing (`data-page="home"`, `.welcome-card` onboarding + `.home-choice` links to `events.html` / `damage-calculator.html`, no hero/intro text), `events.html` (`data-page="events"`), `stages.html` (`?event=`), `battles.html` (`?event=&stage=`), `enemies.html` (`?event=&stage=&battle=[&phase=]`), `damage-calculator.html` (`?mode=manual|benchmarks`). No top nav/footer shortcuts (home is the hub; brand links home). `js/app.js` (`bootstrapPage` → `renderCurrentPage`) reads `body[data-page]` + query string (`parseQueryString`), resolves ids (`resolvePageContext`), updates `NavigationState`, breadcrumb, and renders the matching view into `#content`; invalid ids render `.page-error`. `js/navigation.js` provides `buildPageUrl` (`home` → `index.html`, `events` → `events.html`), `navigateTo`, `replaceCurrentUrl`, `getStageBattles` (legacy stages), `updateBreadcrumb` (real links) and the home/events/stages/battles renderers (cards/back buttons are real `<a href>` anchors; event cards are image + `.event-meta` stage/enemy counts, no titles); enemies page in `js/enemies-page.js`, DC page in `js/damage-calculator-page.js`. No `showPage`/SPA fade transition and no card tooltip exist (`_test-pages.js` enforces it); the Stacked DEF % info tooltip in `js/character-panel.js` is intentionally kept (only relevant for def-lowering bosses).
+- **Calculator:** `js/calculator.js` — `calculateEnemyATK`, `collectEnemyInputValues`, `calculateATK`, `calculateDamage`, `displayDamageResults`, `calculateStandaloneDamage`, `setupInputValidation(inputField, min, max, defaultValue, onRecalc)`, `getEnemyInfoFromIcon`, `getOutputDefModifiers`.
+- **Damage engine:** `js/damage-formulas.js` — shared `computeAttackDamage`, `getEffectiveDefense`, `getDamageTakenFormulaById` / `createDefaultDamageFormula`, `CRIT_ATK_MULTIPLIER = 1.5`. Type cycle `STR→PHY→INT→TEQ→AGL→STR`, relation from the enemy's perspective, Super/Extreme class, crit (ATK × 1.5 when `defIgnorePct > 0`), passive guard ×0.5, DEF lowering, variance 0–3%, `{min,max}` with `'DD'` for ≤ 0. Effective DEF = `baseDEF/(1+stacked%) × (1+stacked% − defLower%)` (DEF already includes the stacked buff).
+- **Character panel:** `js/character-panel.js` — `CHARACTER_FIELDS`, `renderCharacterInputs(grid)`, `readCharacterInputs(elements)`, `bindCharacterInput`, `storeCharacterValue`; shared by "My Damage" and the Damage Calculator page.
+- **Enemies page:** `js/enemies-page.js` — `showEnemiesPage`, `displayEnemiesForPhase`, `createPhaseInputsPanel`, snapshot helpers, `createDefeatedTray`, `createEnemyForm`, `createPhaseDamageCalculator`, `formatResultsForClipboard`, `createEnemyImageContainer`, `createInputField` (also used by benchmark cards).
+- **Standalone DC page:** `js/damage-calculator-page.js` — `showDamageCalculatorPage` (Custom ATK panel + Boss Benchmarks workspace).
+- **Page timers & snapshots:** page debounces/validation/phase-fade timeouts go through `AppConfig.setLiveTimeout()` and are cancelled by page bootstrap (`clearLiveTimers`); phase input snapshots persist in `sessionStorage` under `dokkan_phase_inputs_<phaseId>`; standalone DC session (mode/sub-section/edits/defeated toggles) persists in `sessionStorage` (`dokkan_dc_session`, `saveDamageCalculatorSession`/`loadDamageCalculatorSession`); search query persists in `dokkan_search`.
+- **Boss Benchmarks:** `js/benchmarks.js` — `getAllBenchmarkBosses` (metric `m = a + a(b−a)/b`, cached), `getRecentBossEntries`, `getHighestDamageBosses`, editable benchmark cards, `damageCalculatorSession` (persisted in sessionStorage), boss image links = real `enemies.html?...` anchors built with `buildPageUrl`. `scripts/find-max-bosses.js` mirrors the ranking and tests cross-check it.
+- **Defeated-flag detection in benchmarks:** `getBenchmarkDefeatedEnemyIds(entry)` is **behavioural** (evaluates the formula with/without `defeated_<id>` over all combinations + 2 presets). NEVER parse `String(formula)` — default obfuscation rewrites string literals and the scan silently fails in production (guarded by `scripts/_test-dist.js`).
 
 Developer workflows & commands
-- Local dev: no bundler. Open `index.html` in a browser (or run a static server). The page references plain JS files under `js/`.
-- Obfuscation: `npm run obfuscate` uses `javascript-obfuscator` to produce `dist/data-obfuscated.js` and `dist/formulas-obfuscated.js`. This is wired into `precommit` in `package.json`.
-- Netlify: `package.json` has a `netlify-build` script that is a no-op (site uses pre-obfuscated files for deployed builds). There is no other build step.
+- `npm test` — `validate-data` → `verify-dist` → `_test-damage-engine` → `_test-pages` → `_test-persist` → `_test-damage-page` → `_test-dist` (Node built-ins only, DOM-shim tests).
+- `npm run check` — fast gate (`validate-data` + `verify-dist` + `_test-damage-engine` + `_test-pages` + `_test-dist`), used by `.githooks/pre-commit` (`git config core.hooksPath .githooks`).
+- `npm run new-entry` — CLI wizard v7: create/append/edit events → paste-ready `js/data.js` + `js/formulas.js` snippets in `scripts/output/`.
+- `npm run obfuscate` — regenerate `dist/data-obfuscated.js` and `dist/formulas-obfuscated.js` (runs `generate-og-image` first).
+- `npm run verify-dist` — data tree, formula keys and results must match between `js/` and `dist/`.
+- CI: `.github/workflows/ci.yml` runs `npm test` on push/PR; Netlify publishes the committed repo as static multi-page files (`netlify-build` is a no-op, no SPA redirect in `netlify.toml`).
 
 Important conventions & gotchas
-- IDs are significant: event/stage/battle/phase/enemy ids are used as DOM id prefixes. Do not change id formats without updating DOM selectors in `js/navigation.js` and `js/calculator.js`.
-- Input/output DOM id pattern: `${enemy.id}_${input.id}` and `${enemy.id}_${output.id}` — code relies on these exact names to find fields and results.
-- `formulaFunctions` keys are numbers but accessed via `formulaFunctions[enemy.formula]` where `enemy.formula` is a string in `data.js`. JavaScript converts keys to strings, but be careful if refactoring to ES modules.
-- Legacy data shape: some stages use `phases` directly (legacy) while others use `battles[].phases`. Use `getStageBattles(stage)` in `navigation.js` as the compatibility example.
-- Images and static assets: referenced as relative paths (e.g., `images/enemies/...`). Keep those paths intact when moving files.
+- IDs matter: `${enemy.id}_${input.id}` inputs, `${enemy.id}_${output.id}` result slots, `enemy-form-${enemy.id}`, `results-card-${id}`, `results-values-${id}`; phase-wide inputs use `phase.id` as owner prefix.
+- **Output ids must end with `_atk`** (optionally digits): damage keys are derived with `_atk` → `_damage`.
+- **DEF modifiers are explicit data**: outputs carry `defIgnore` / `defLower` (1–100) required whenever a label mentions ignore/lower (`ignores N% DEF` → crit/def-ignore; `lowers N% [stacked] def` → def-lowering). Dynamic values come from formula `_mods`; `validate-data.js` requires the explicit field, checks it agrees with the label text and that the label still parses. Resolution: `_mods` → explicit output field (`getOutputDefModifiers`); labels are never parsed at runtime (only `scripts/validate-data.js` parses them for consistency checks).
+- **typeIcon** filename must match `(sup|ex)_(str|teq|int|phy|agl).<ext>` — type and class are derived from it (`getEnemyInfoFromIcon`), missing/malformed silently falls back to neutral/Super.
+- **Asset files** referenced by data must exist on disk (`validate-data.js` checks).
+- **`defeated_<id>`** references in formulas must target another enemy of the same phase.
+- Legacy data shape: some stages use `phases` directly — always go through `getStageBattles(stage)`.
+- Both damage paths ("My Damage" and the standalone DC) share `computeAttackDamage` / `getEffectiveDefense`; `_test-damage-engine.js` asserts 900 equivalent combinations. Do not duplicate the math in new code.
+- Character panel ids (`char_type`, `char_class`, `char_defense`, `char_damage_reduction`, `char_type_def_boost`, `char_stacked_def`, `char_passive_guard`) are rendered by `js/character-panel.js` for both pages — change `CHARACTER_FIELDS`/the renderer there, not in `navigation.js`.
+- Pages/URLs: keep `body[data-page]`, canonical/OG tags, `#content`/`#breadcrumb` and the shared script chain aligned across `index.html`, `events.html`, `stages.html`, `battles.html`, `enemies.html`, `damage-calculator.html`; `_test-pages.js` verifies this, no top nav/footer shortcuts, CSS brace balance and the sitemap.
 
 Editing guidance & examples
-- To add a new enemy: add its entry under a phase in `js/data.js`, give it a unique `id`, define `inputs` (with `id`, `type`, `default`), and reference the formula id under `formula`.
-- To implement calculation for that enemy: add an entry to `formulaFunctions` in `js/formulas.js` with the same id (e.g., `1723001234: function(inputs) { return { normal_atk: ..., super_atk: ... } }`).
-- Example: input element lookup in `js/calculator.js`:
-  - `const inputField = document.getElementById(`${enemy.id}_${input.id}`)`
-  - Output element id: `${enemy.id}_${output.id}`
+- Add/edit an enemy/event: prefer `npm run new-entry`; otherwise edit `js/data.js` + add the matching key in `js/formulas.js`, set `defIgnore`/`defLower` on outputs (formulas return pre-crit ATK; use `_mods` when conditional), then `npm test` → `npm run obfuscate` → commit sources and `dist/`.
+- Example input lookup: `AppConfig.idPatterns.input(enemy.id, input.id)` → `document.getElementById(...)`; results: `results-card-${enemy.id}` / `results-values-${enemy.id}`.
+- DOM-shim tests (`scripts/_test-damage-engine.js`, `_test-pages.js`, `_test-persist.js`, `_test-damage-page.js`, `_test-dist.js`) load the real modules in `vm` sandboxes; update their expectations if you change markup ids/classes, engine rules, page URLs/bootstrap or benchmark behaviour.
 
 Debugging tips
-- If UI shows no content, confirm `js/data.js` and `js/formulas.js` loaded before `navigation.js` in `index.html`.
-- If a formula doesn't run, check console for `Formula not found for Enemy ${enemyId}` and verify the `formula` id in `data.js` matches a key in `formulas.js`.
-- When adding tests manually, emulate DOM element ids used by `calculator.js` to verify calculation functions.
+- Blank page: check script order in the HTML page, `body[data-page]` + query string, and console errors; `AppConfig` must be defined.
+- "Formula not found for ID …": `enemy.formula` vs `formulaFunctions` key; re-run `npm run obfuscate`.
+- Empty results: output keys vs `enemy.outputs`; results card ids; `calculateEnemyATK` errors in console.
+- Damage Calculator page missing/broken: check `js/damage-calculator-page.js` is loaded (after calculator, before app) and its globals (`renderCharacterInputs`, benchmark cards, `bindCharacterJumpArrow`).
+- `verify-dist` failure: `dist/` is stale — run `npm run obfuscate`.
+- `_test-dist` failure: obfuscated behavior changed (defeated detection, benchmark lists, toggle) — do not fix by re-adding source parsing.
 
 What an AI assistant should do first
-- Inspect `js/data.js` to understand the id structure and sample enemy entries.
-- Open `js/formulas.js` to find the corresponding numeric formula implementations.
-- Read `js/navigation.js` and `js/calculator.js` to learn DOM id conventions and UI flow before changing data shapes or formulas.
-
-If anything is unclear, tell me which file or area you'd like expanded and I will update this guidance.
+- Read `js/app.js` + `js/navigation.js` (multi-page bootstrap, URLs, events/stages/battles pages), the HTML pages, `js/enemies-page.js`, `js/benchmarks.js`, `js/character-panel.js`, `js/damage-calculator-page.js`, `js/calculator.js`, `js/damage-formulas.js` and the data contracts in `scripts/validate-data.js` before changing data shapes or formulas.
+- Run `npm test` before/after changes; keep `dist/` in sync with `npm run obfuscate` when touching data/formulas.

@@ -7,8 +7,7 @@
 
 const AppConfig = {
     // ============ ANIMATION TIMINGS ============
-    // Page transitions and UI animations
-    pageTransitionDuration: 300,      // ms for fade in/out effects
+    // UI animations (the multi-page app has no page-transition fade)
     inputDebounceDelay: 500,          // ms to wait before validating input
     inputCorrectionDelay: 800,        // ms before auto-correcting invalid input
 
@@ -24,10 +23,6 @@ const AppConfig = {
     // CSS class names
     cssClasses: {
         pageContent: 'page-content',
-        pageActive: 'active',
-        fadeOut: 'fade-out',
-        fadeIn: 'fade-in',
-        invisible: 'invisible',
     },
 
     // ============ MODE TRACKING ============
@@ -42,7 +37,7 @@ const AppConfig = {
 
     // ============ LIVE PANEL REFERENCES ============
     // Direct element refs so calculator functions work even when the page
-    // is being rendered inside a detached div (before performPageTransition).
+    // is being rendered before being attached to the DOM.
     currentDamageResultsSection: null,
     currentCharInputsSection: null,
 
@@ -67,6 +62,47 @@ const AppConfig = {
     // ============ DEFAULT VALUES ============
     defaults: {
         emptyInputValue: 0,             // Default value when input is empty
+    },
+
+    // ============ LIVE PAGE TIMERS ============
+    // Debounced callbacks and validation timers belong to the page that created
+    // them. They are cleared on page unload / before re-rendering page content
+    // so a pending callback cannot fire on a DOM that no longer exists.
+    liveTimers: new Set(),
+
+    /**
+     * setTimeout variant registered as a page timer (cleared by clearLiveTimers).
+     * @param {Function} fn
+     * @param {number} delay
+     * @returns {number} timer id
+     */
+    setLiveTimeout: function(fn, delay) {
+        if (typeof fn !== 'function') return 0;
+        const config = this;
+        const id = setTimeout(() => {
+            config.liveTimers.delete(id);
+            fn();
+        }, delay);
+        this.liveTimers.add(id);
+        return id;
+    },
+
+    /**
+     * Cancel one registered page timer.
+     * @param {number} id
+     */
+    clearLiveTimeout: function(id) {
+        if (id === null || id === undefined) return;
+        this.liveTimers.delete(id);
+        clearTimeout(id);
+    },
+
+    /**
+     * Cancel every registered page timer (called by page bootstrap before rendering).
+     */
+    clearLiveTimers: function() {
+        this.liveTimers.forEach(id => clearTimeout(id));
+        this.liveTimers.clear();
     },
 
     // ============ VALIDATION METHODS ============
@@ -104,9 +140,6 @@ const AppConfig = {
     validate: function() {
         const errors = [];
 
-        if (this.pageTransitionDuration <= 0) {
-            errors.push('pageTransitionDuration must be positive');
-        }
         if (this.inputDebounceDelay <= 0) {
             errors.push('inputDebounceDelay must be positive');
         }

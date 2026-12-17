@@ -1,0 +1,12 @@
+#!/bin/sh
+# Fast pre-commit gate: data/asset contracts, dist freshness and the behaviour of
+# the obfuscated bundle. Enable once per clone with:
+#   git config core.hooksPath .githooks
+# (Full suite: npm test — also runs the persistence and Damage Calculator tests.)
+set -e
+
+echo "pre-commit: validating data contracts, dist freshness and obfuscated bundle..."
+node scripts/validate-data.js
+node scripts/verify-dist.js
+node scripts/_test-dist.js
+echo "pre-commit: OK"

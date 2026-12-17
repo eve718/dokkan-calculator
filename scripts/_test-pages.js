@@ -1,0 +1,138 @@
+// Verifies the multi-page architecture:
+//  - the 5 HTML pages exist with the expected <body data-page>, head metadata,
+//    #content / #breadcrumb containers and the shared script chain (js/app.js);
+//  - no SPA router (showPage) remains in the HTML/JS sources;
+//  - Netlify no longer rewrites every path to index.html and the sitemap lists
+//    all pages.
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+let failures = 0;
+function check(name, fn) {
+    try {
+        fn();
+        console.log(`PASS  ${name}`);
+    } catch (error) {
+        failures++;
+        console.log(`FAIL  ${name}\n      ${error.message}`);
+    }
+}
+function assert(condition, message) { if (!condition) throw new Error(message || 'assertion failed'); }
+
+const PAGES = [
+    { file: 'index.html', page: 'home', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/' },
+    { file: 'events.html', page: 'events', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/events.html' },
+    { file: 'stages.html', page: 'stages', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/stages.html' },
+    { file: 'battles.html', page: 'battles', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/battles.html' },
+    { file: 'enemies.html', page: 'enemies', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/enemies.html' },
+    { file: 'damage-calculator.html', page: 'damage-calculator', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/damage-calculator.html' },
+];
+
+const REQUIRED_SCRIPTS = [
+    'js/config.js', 'js/utilities.js', 'dist/data-obfuscated.js', 'dist/formulas-obfuscated.js',
+    'js/damage-formulas.js', 'js/character-panel.js', 'js/benchmarks.js', 'js/navigation.js',
+    'js/calculator.js', 'js/enemies-page.js', 'js/damage-calculator-page.js', 'js/app.js',
+];
+
+check('pages: all 6 HTML pages declare the right data-page, containers and canonical', () => {
+    for (const { file, page, canonical } of PAGES) {
+        const html = read(file);
+        assert(new RegExp(`<body[^>]*data-page="${page}"`).test(html),
+            `${file}: missing <body data-page="${page}">`);
+        assert(/<div id="content"/.test(html), `${file}: missing #content`);
+        assert(/<nav id="breadcrumb"/.test(html), `${file}: missing #breadcrumb`);
+        assert(/<a href="index\.html">Home<\/a>/.test(html), `${file}: breadcrumb home link must point to index.html`);
+        assert(html.includes('href="css/style.css"'), `${file}: missing css/style.css link`);
+        assert(html.includes('href="css/theme.css"'), `${file}: missing css/theme.css link (Battle HUD theme)`);
+        assert(!/class="site-nav"/.test(html), `${file}: top nav shortcuts must be removed (home landing is the hub)`);
+        assert(!/class="footer-nav"/.test(html), `${file}: footer shortcuts must be removed`);
+        assert(html.includes(`<link rel="canonical" href="${canonical}">`),
+            `${file}: canonical must be ${canonical}`);
+        assert(/<title>[^<]+<\/title>/.test(html), `${file}: missing title`);
+        assert(/<meta name="description"[\s\S]*?content="[^"]+"/.test(html), `${file}: missing meta description`);
+    }
+});
+
+check('pages: every page loads the shared script chain in order, app.js last', () => {
+    for (const { file } of PAGES) {
+        const html = read(file);
+        // Collect <script src="..."> in document order
+        const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+        let lastIndex = -1;
+        for (const required of REQUIRED_SCRIPTS) {
+            const index = scripts.indexOf(required);
+            assert(index >= 0, `${file}: missing script ${required}`);
+            assert(index > lastIndex, `${file}: script ${required} is out of order`);
+            lastIndex = index;
+        }
+        assert(scripts[scripts.length - 1] === 'js/app.js', `${file}: js/app.js must be the last script`);
+        for (const script of scripts) {
+            assert(fs.existsSync(path.join(root, script)), `${file}: referenced script ${script} does not exist`);
+        }
+    }
+});
+
+check('pages: no SPA router remnants (showPage) in HTML or JS sources', () => {
+    for (const { file } of PAGES) {
+        const html = read(file);
+        assert(!/onclick="showPage/.test(html), `${file}: inline showPage handler must be removed`);
+    }
+    for (const file of fs.readdirSync(path.join(root, 'js')).filter(f => f.endsWith('.js'))) {
+        const source = read(path.join('js', file));
+        assert(!/\bshowPage\s*\(/.test(source), `js/${file}: showPage must be removed (multi-page navigation)`);
+        assert(!/performPageTransition|pendingPageTransitionTimer/.test(source),
+            `js/${file}: SPA page-transition code must be removed`);
+    }
+});
+
+check('pages: no card tooltip or SPA transition leftovers (Stacked DEF % tooltip kept)', () => {
+    for (const { file } of PAGES) {
+        const html = read(file);
+        assert(!/animation-container/.test(html), `${file}: animation-container wrapper (SPA) must be removed`);
+        assert(!/card-tooltip|char-tooltip/.test(html), `${file}: card tooltip markup must be removed`);
+    }
+    const css = read('css/style.css') + read('css/theme.css') + read('css/responsive.css');
+    assert(!/card-tooltip|\.page-content\.active|\.fade-in|\.fade-out|\.animation-container|tutorial-overlay/.test(css),
+        'CSS must not contain card tooltip / old tutorial overlay / SPA transition leftovers');
+    for (const file of fs.readdirSync(path.join(root, 'js')).filter(f => f.endsWith('.js'))) {
+        const source = read(path.join('js', file));
+        assert(!/card-tooltip|setupCardTooltip|makeInteractiveCard/i.test(source),
+            `js/${file}: card tooltip / JS-card click leftovers must be removed`);
+        assert(!/pageTransitionDuration|cssClasses\.(fadeOut|fadeIn|pageActive)|animation-container/.test(source),
+            `js/${file}: SPA transition leftovers must be removed`);
+        assert(!/OnboardingSystem|tutorial-overlay|dokkan_calculator_tutorial_seen/.test(source),
+            `js/${file}: old blocking tutorial overlay must be removed`);
+    }
+    const panel = read('js/character-panel.js');
+    assert(/createCharacterTooltip/.test(panel) && /CHARACTER_STACKED_DEF_TOOLTIP/.test(panel),
+        'character-panel.js must keep the Stacked DEF % info tooltip');
+});
+
+check('pages: css/theme.css and css/style.css are brace-balanced', () => {
+    for (const file of ['css/style.css', 'css/theme.css', 'css/responsive.css']) {
+        const css = read(file);
+        let open = 0, close = 0;
+        for (const ch of css) {
+            if (ch === '{') open++;
+            else if (ch === '}') close++;
+        }
+        assert(open === close, `${file}: unbalanced braces (open ${open}, close ${close})`);
+        assert(css.includes('{'), `${file}: appears empty`);
+    }
+});
+
+check('pages: netlify.toml has no SPA catch-all redirect and sitemap lists all pages', () => {
+    const toml = read('netlify.toml');
+    assert(!/to\s*=\s*"\/index\.html"/.test(toml),
+        'netlify.toml must not rewrite every path to /index.html (SPA redirect removed)');
+    const sitemap = read('sitemap.xml');
+    for (const { canonical } of PAGES) {
+        assert(sitemap.includes(`<loc>${canonical}</loc>`), `sitemap.xml must list ${canonical}`);
+    }
+});
+
+console.log(failures === 0 ? '\nALL PAGES TESTS PASSED' : `\n${failures} TEST(S) FAILED`);
+process.exit(failures === 0 ? 0 : 1);

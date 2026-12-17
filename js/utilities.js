@@ -20,7 +20,7 @@ const ClipboardOps = {
             
             // Visual feedback
             const originalText = button.textContent;
-            button.textContent = '✓ Copied!';
+            button.textContent = 'Copied';
             button.classList.add('copied');
             
             setTimeout(() => {
@@ -29,120 +29,96 @@ const ClipboardOps = {
             }, 2000);
         } catch (err) {
             console.error('Failed to copy to clipboard:', err);
-            button.textContent = '✗ Failed to copy';
+            button.textContent = 'Copy failed';
             setTimeout(() => {
-                button.textContent = 'Copy Results';
+                button.textContent = 'Copy results';
             }, 2000);
         }
     }
 };
 
 /**
- * Onboarding & Tutorial System
- * Shows helpful tutorial on first visit
+ * Format a number/string with comma thousands separators (e.g. 1234567 → "1,234,567").
+ * @param {number|string} value
+ * @returns {string}
  */
-const OnboardingSystem = {
-    STORAGE_KEY: 'dokkan_calculator_tutorial_seen',
-
-    /**
-     * Check if user has seen the tutorial
-     * @returns {boolean} True if already seen
-     */
-    hasSeenTutorial() {
-        return localStorage.getItem(this.STORAGE_KEY) === 'true';
-    },
-
-    /**
-     * Mark tutorial as seen
-     */
-    markAsSeen() {
-        localStorage.setItem(this.STORAGE_KEY, 'true');
-    },
-
-    /**
-     * Create and show tutorial overlay
-     */
-    show() {
-        if (this.hasSeenTutorial()) return;
-
-        const overlay = document.createElement('div');
-        overlay.className = 'tutorial-overlay';
-        overlay.id = 'tutorial-overlay';
-
-        const content = document.createElement('div');
-        content.className = 'tutorial-content';
-        content.innerHTML = `
-            <button class="tutorial-close">×</button>
-            <h2>Welcome to Dokkan Battle ATK Calculator</h2>
-            <div class="tutorial-steps">
-                <div class="tutorial-step">
-                    <span class="step-number">1</span>
-                    <p><strong>Choose an Event</strong> - Select the event you're currently playing</p>
-                </div>
-                <div class="tutorial-step">
-                    <span class="step-number">2</span>
-                    <p><strong>Select Stage & Battle</strong> - Navigate to your current stage</p>
-                </div>
-                <div class="tutorial-step">
-                    <span class="step-number">3</span>
-                    <p><strong>Pick Phase & Enemy</strong> - Use tabs to switch phases quickly</p>
-                </div>
-                <div class="tutorial-step">
-                    <span class="step-number">4</span>
-                    <p><strong>Enter Your Stats</strong> - Input current buffs and conditions</p>
-                </div>
-                <div class="tutorial-step">
-                    <span class="step-number">5</span>
-                    <p><strong>Instant Results</strong> - See damage calculation immediately</p>
-                </div>
-            </div>
-            <p style="text-align: center; margin-top: 20px; color: #a0aec0; font-size: 0.9rem;">
-                <strong>Pro tip:</strong> Check different events to explore all available battles!
-            </p>
-            <button class="tutorial-start">Get Started</button>
-        `;
-
-        overlay.appendChild(content);
-        document.body.appendChild(overlay);
-        
-        // Close tutorial when clicking the close button
-        const closeBtn = content.querySelector('.tutorial-close');
-        closeBtn.addEventListener('click', () => {
-            overlay.remove();
-            this.markAsSeen();
-        });
-        
-        // Close tutorial when clicking outside the content (on the overlay)
-        overlay.addEventListener('click', (e) => {
-            if (e.target === overlay) {
-                overlay.remove();
-                this.markAsSeen();
-            }
-        });
-        
-        // Close tutorial when clicking Get Started button
-        const startBtn = content.querySelector('.tutorial-start');
-        if (startBtn) {
-            startBtn.addEventListener('click', () => {
-                overlay.remove();
-                this.markAsSeen();
-            });
-        }
-    }
-};
+function formatThousands(value) {
+    if (value === null || value === undefined) return '';
+    const raw = String(value).trim();
+    if (!raw) return '';
+    const negative = raw.startsWith('-');
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) return '';
+    const formatted = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (negative ? '-' : '') + formatted;
+}
 
 /**
- * Keyboard Shortcuts Handler - REMOVED
- * Focus is on core calculations, not navigation shortcuts
+ * Parse a numeric input that may contain comma thousands separators.
+ * @param {number|string} value
+ * @returns {number} Parsed number (NaN when empty/invalid)
  */
-// Keyboard shortcuts removed - not mandatory and can cause conflicts
+function parseNumericInput(value) {
+    if (value === null || value === undefined) return NaN;
+    const cleaned = String(value).replace(/,/g, '').trim();
+    if (!cleaned) return NaN;
+    return parseFloat(cleaned);
+}
 
-// Initialize on page load if not already done
-if (typeof document !== 'undefined') {
-    document.addEventListener('DOMContentLoaded', () => {
-        // Show tutorial to first-time visitors
-        if (!OnboardingSystem.hasSeenTutorial()) {
-            setTimeout(() => OnboardingSystem.show(), 500);
+/**
+ * Live-format a text input with comma thousands separators while typing.
+ * Call this before attaching calculation/persistence listeners.
+ * @param {HTMLElement} input
+ */
+function bindThousandsFormatting(input) {
+    if (!input || typeof input.addEventListener !== 'function') return;
+    const apply = () => {
+        const raw = input.value;
+        const caret = typeof input.selectionStart === 'number' ? input.selectionStart : raw.length;
+        const digitsBeforeCaret = raw.slice(0, caret).replace(/\D/g, '').length;
+        const formatted = formatThousands(raw);
+        if (formatted === raw) return;
+        input.value = formatted;
+        if (typeof input.setSelectionRange === 'function') {
+            let pos = 0;
+            let seen = 0;
+            while (pos < formatted.length && seen < digitsBeforeCaret) {
+                if (/\d/.test(formatted[pos])) seen++;
+                pos++;
+            }
+            try { input.setSelectionRange(pos, pos); } catch (error) { /* ignore */ }
         }
-    });
+    };
+    input.addEventListener('input', apply);
+    apply();
+}
+
+/**
+ * Resolve an enemy's Dokkan type key (STR/TEQ/INT/PHY/AGL) from its data or icon.
+ * @param {Object} enemy
+ * @returns {string|null}
+ */
+function getEnemyTypeKey(enemy) {
+    if (!enemy) return null;
+    const explicit = enemy.type ? String(enemy.type).toUpperCase() : '';
+    if (['STR', 'TEQ', 'INT', 'PHY', 'AGL'].includes(explicit)) return explicit;
+    const icon = String(enemy.typeIcon || '').toLowerCase();
+    const match = icon.match(/_(str|teq|int|phy|agl)(?:\.|$)/);
+    return match ? match[1].toUpperCase() : null;
+}
+
+/**
+ * Tag an enemy container (phase form / benchmark card) with `data-enemy-type`
+ * so the theme can apply the matching type colour accent.
+ * @param {HTMLElement} element
+ * @param {Object} enemy
+ */
+function applyEnemyTypeContainer(element, enemy) {
+    if (!element) return;
+    const type = getEnemyTypeKey(enemy);
+    if (!type) return;
+    if (element.dataset) element.dataset.enemyType = type;
+    if (typeof element.setAttribute === 'function') {
+        element.setAttribute('data-enemy-type', type);
+    }
 }

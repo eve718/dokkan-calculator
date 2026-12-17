@@ -4,7 +4,7 @@
  * Each formula receives:
  *   characterInputs  – { char_defense, char_stacked_def, char_damage_reduction,
  *                         char_type, char_class, char_type_def_boost, char_passive_guard }
- *   enemyAttackResults – { normal_atk, super_atk, … }  (from formulas.js)
+ *   enemyAttackResults – { normal_atk, super_atk, … }  (from formulas.js — PRE-crit ATK)
  *   enemyProperties  – { enemy_type, enemy_class,
  *                         [atkKey]_def_ignore, [atkKey]_def_lower }
  *
@@ -31,23 +31,30 @@
  *   - disadvantage, same class   : 0.90
  *
  * CRIT ATTACKS (def-ignoring):
+ *   The enemy ATK in the event data is ALWAYS the pre-crit value; the crit
+ *   multiplier (×1.5) is applied here (CRIT_ATK_MULTIPLIER), not in
+ *   js/formulas.js. An attack is a crit when it ignores DEF (defIgnorePct > 0),
+ *   i.e. outputs labelled "… (ignores N% DEF)" or formulas returning such _labels.
  *   - advantage or neutral        : 1.00
  *   - disadvantage, opposite cls  : 1.00 − typeDefBoostLv × 0.01
  *   - disadvantage, same class    : 0.90 − typeDefBoostLv × 0.01
- *   Note: no ×0.5 at the end for crits.
+ *   damage = enemyATK × 1.5 × typeMulti × (1 − dmgReductionPct/100)
+ *            − effectiveDEF × (1 − defIgnorePct/100)
  *
  * PASSIVE GUARD:
  *   Replaces the type multiplier with 0.80 for all attacks.
  *   Final result is halved (×0.5).
  *   If enemy is type disadvantage: effective multiplier = 0.80 − typeDefBoostLv × 0.01
- *   (still ×0.5 at the end, even for crits against guard chars)
+ *   Crits against a guard character still get enemyATK × 1.5 and
+ *   DEF × (1 − defIgnorePct/100), and are still halved at the end.
  *
  * ─── DEF mechanics ───────────────────────────────────────────────────────────
  *
- * Base defense formula (for enemies with a def-lowering attack):
- *   effectiveDEF = baseDEF / (1 + stackedDefPct/100) * (1 + stackedDefPct/100 − defLowerPct/100)
- * Otherwise, effectiveDEF = baseDEF.
- * (stackedDefPct is only relevant when the enemy has DEF-lowering mechanics.)
+ * The DEF value entered by the player ALREADY includes their stacked DEF buff,
+ * so effective DEF is:
+ *   effectiveDEF = baseDEF / (1 + stackedDefPct/100) × (1 + stackedDefPct/100 − defLowerPct/100)
+ * (stackedDefPct only matters when the enemy has a DEF-lowering attack).
+ * Shared helper: getEffectiveDefense(baseDEF, stackedDefPct, defLowerPct).
  *
  * ─── Final damage formulas ───────────────────────────────────────────────────
  *
@@ -58,21 +65,21 @@
  *   damage = (enemyATK × (typeMulti − typeDefBoostLv × 0.01) × (1 − dmgReductionPct/100) − effectiveDEF) × 0.5
  *
  * Crit attack:
- *   damage = enemyATK × typeMulti × (1 − dmgReductionPct/100) − effectiveDEF × (1 − defIgnorePct/100)
+ *   damage = enemyATK × 1.5 × typeMulti × (1 − dmgReductionPct/100) − effectiveDEF × (1 − defIgnorePct/100)
  *   (typeMulti absorbs disadvantage penalty; no ×0.5)
  *
  * Passive-guard (any attack):
- *   damage = (enemyATK × guardMulti × (1 − dmgReductionPct/100) − effectiveDEF) × 0.5
- *   where guardMulti = 0.80, or 0.80 − typeDefBoostLv × 0.01 if type disadvantage.
- *   For crit attacks: effectiveDEF is reduced by defIgnorePct as above.
- *   Guard still halves at the end even for crits.
+ *   damage = (enemyATK × (crit ? 1.5 : 1) × guardMulti × (1 − dmgReductionPct/100) − effectiveDEF*) × 0.5
+ *   where guardMulti = 0.80, or 0.80 − typeDefBoostLv × 0.01 if type disadvantage, and
+ *   effectiveDEF* = effectiveDEF × (1 − defIgnorePct/100) for crits.
  *
- * All results floored at 1.
+ * All results floored at 1 (values ≤ 0 → 'DD', double digits).
  */
 
 // ─── Type helpers ─────────────────────────────────────────────────────────────
 
 const TYPE_CYCLE = { STR: 'PHY', PHY: 'INT', INT: 'TEQ', TEQ: 'AGL', AGL: 'STR' };
+const CRIT_ATK_MULTIPLIER = 1.5;
 
 /**
  * Returns 'advantage' | 'neutral' | 'disadvantage' from the enemy's perspective.
@@ -89,6 +96,80 @@ function getTypeRelation(enemyType, charType) {
  */
 function isSameClass(enemyClass, charClass) {
     return (enemyClass || 'Super').toLowerCase() === (charClass || 'Super').toLowerCase();
+}
+
+// ─── Shared damage math ───────────────────────────────────────────────────────
+
+/**
+ * Effective DEF: baseDEF / (1 + stacked%) × (1 + stacked% − defLower%).
+ * The DEF value already includes the stacked buff, hence the division.
+ * @param {number} baseDEF
+ * @param {number} [stackedDefPct]
+ * @param {number} [defLowerPct]
+ * @returns {number}
+ */
+function getEffectiveDefense(baseDEF, stackedDefPct = 0, defLowerPct = 0) {
+    const stacked = stackedDefPct / 100;
+    return (baseDEF || 0) / (1 + stacked) * (1 + stacked - (defLowerPct || 0) / 100);
+}
+
+/**
+ * Damage of a single attack (before the 0–3% min/max variance and DD marking).
+ * Shared by the event damage engine (createDefaultDamageFormula) and the
+ * standalone Damage Calculator (calculateStandaloneDamage in calculator.js).
+ *
+ * @param {Object} params
+ * @param {number} params.atk - pre-crit enemy ATK
+ * @param {string} params.relation - 'advantage' | 'neutral' | 'disadvantage' (enemy perspective)
+ * @param {boolean} params.sameClass
+ * @param {boolean} [params.isCrit]
+ * @param {number} [params.defIgnorePct] - 0–100 (only used when isCrit)
+ * @param {number} [params.effectiveDEF]
+ * @param {number} [params.dmgReductionPct] - 0–100
+ * @param {number} [params.typeDefBoostLv]
+ * @param {boolean} [params.passiveGuard]
+ * @returns {number} raw damage
+ */
+function computeAttackDamage({
+    atk,
+    relation,
+    sameClass,
+    isCrit = false,
+    defIgnorePct = 0,
+    effectiveDEF = 0,
+    dmgReductionPct = 0,
+    typeDefBoostLv = 0,
+    passiveGuard = false,
+}) {
+    const dmgMult = 1 - dmgReductionPct / 100;
+    // Crits multiply the pre-crit ATK by 1.5 (applies to every branch, guard included).
+    const attackPower = atk * (isCrit ? CRIT_ATK_MULTIPLIER : 1);
+    const defAfterIgnore = effectiveDEF * (1 - defIgnorePct / 100);
+
+    if (passiveGuard) {
+        let guardMulti = 0.80;
+        if (relation === 'disadvantage') guardMulti -= typeDefBoostLv * 0.01;
+        const defForGuard = isCrit ? defAfterIgnore : effectiveDEF;
+        return (attackPower * guardMulti * dmgMult - defForGuard) * 0.5;
+    }
+
+    if (isCrit) {
+        let typeMulti = 1.00;
+        if (relation === 'disadvantage') {
+            typeMulti = sameClass ? 0.90 - typeDefBoostLv * 0.01 : 1.00 - typeDefBoostLv * 0.01;
+        }
+        return attackPower * typeMulti * dmgMult - defAfterIgnore;
+    }
+
+    if (relation === 'disadvantage') {
+        const typeMulti = sameClass ? 0.90 : 1.00;
+        return (attackPower * (typeMulti - typeDefBoostLv * 0.01) * dmgMult - effectiveDEF) * 0.5;
+    }
+
+    const typeMulti = relation === 'advantage'
+        ? (sameClass ? 1.25 : 1.50)
+        : (sameClass ? 1.00 : 1.15);
+    return attackPower * typeMulti * dmgMult - effectiveDEF;
 }
 
 // ─── Core formula ─────────────────────────────────────────────────────────────
@@ -109,7 +190,6 @@ const createDefaultDamageFormula = () => function (data) {
 
     const relation = getTypeRelation(enemyType, charType);
     const sameClass = isSameClass(enemyClass, charClass);
-    const dmgMult = 1 - dmgReductionPct / 100;
 
     const result = {};
 
@@ -121,46 +201,17 @@ const createDefaultDamageFormula = () => function (data) {
         const defLowerPct = enemyProperties[atkKey + '_def_lower'] || 0;   // % (0–100)
         const isCrit = defIgnorePct > 0;
 
-        // — Effective DEF —
-        // totalDEF = base boosted by any stacking (0% stacking → just baseDEF).
-        // DEF-lowering reduces totalDEF by defLowerPct % even when stacked DEF is 0.
-        const effectiveDEF = baseDEF / (1 + stackedDefPct / 100) * (1 + stackedDefPct/100 - defLowerPct / 100);
+        const effectiveDEF = getEffectiveDefense(baseDEF, stackedDefPct, defLowerPct);
 
         // Apply ±variance: ATK ranges from base×1.0 to base×1.03
         const atkMin = atkValue;
         const atkMax = atkValue * 1.03;
 
         // Compute raw damage for a given atk value
-        const computeDamage = (atk) => {
-            let dmg;
-            if (passiveGuard) {
-                let guardMulti = 0.80;
-                if (relation === 'disadvantage') guardMulti -= typeDefBoostLv * 0.01;
-                const defForGuard = isCrit ? effectiveDEF * (1 - defIgnorePct / 100) : effectiveDEF;
-                dmg = (atk * guardMulti * dmgMult - defForGuard) * 0.5;
-            } else if (isCrit) {
-                let typeMulti;
-                if (relation === 'disadvantage') {
-                    typeMulti = sameClass ? 0.90 - typeDefBoostLv * 0.01 : 1.00 - typeDefBoostLv * 0.01;
-                } else {
-                    typeMulti = 1.00;
-                }
-                const defAfterIgnore = effectiveDEF * (1 - defIgnorePct / 100);
-                dmg = atk * typeMulti * dmgMult - defAfterIgnore;
-            } else if (relation === 'disadvantage') {
-                const typeMulti = sameClass ? 0.90 : 1.00;
-                dmg = (atk * (typeMulti - typeDefBoostLv * 0.01) * dmgMult - effectiveDEF) * 0.5;
-            } else {
-                let typeMulti;
-                if (relation === 'advantage') {
-                    typeMulti = sameClass ? 1.25 : 1.50;
-                } else {
-                    typeMulti = sameClass ? 1.00 : 1.15;
-                }
-                dmg = atk * typeMulti * dmgMult - effectiveDEF;
-            }
-            return dmg;
-        };
+        const computeDamage = (atk) => computeAttackDamage({
+            atk, relation, sameClass, isCrit, defIgnorePct,
+            effectiveDEF, dmgReductionPct, typeDefBoostLv, passiveGuard,
+        });
 
         const rawMin = computeDamage(atkMin);
         const rawMax = computeDamage(atkMax);
@@ -186,4 +237,3 @@ const damageTakenFunctions = {};
  */
 const getDamageTakenFormulaById = (formulaId) =>
     damageTakenFunctions[formulaId] || createDefaultDamageFormula();
-
