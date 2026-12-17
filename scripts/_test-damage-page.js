@@ -823,7 +823,7 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
             parsed: parseQueryString('?event=${eventId}&stage=S%201&phase=P1&mode=manual'),
         })`, sandbox));
 
-        assert(urls.home === 'index.html', `home URL: ${urls.home}`);
+        assert(urls.home === '/', `home URL: ${urls.home}`);
         assert(urls.events === 'events.html', `events URL: ${urls.events}`);
         assert(urls.stages === `stages.html?event=${eventId}`, `stages URL: ${urls.stages}`);
         assert(urls.battles === `battles.html?event=${eventId}&stage=S1`, `battles URL: ${urls.battles}`);
@@ -868,7 +868,7 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
             'event card title overlay must be removed');
         assert(!!eventMeta && /\bstages?\b/.test(textOf(eventMeta)) && /\benem(y|ies)\b/.test(textOf(eventMeta)),
             `event card must keep the stage/enemy count description, got ${eventMeta && textOf(eventMeta)}`);
-        assert(String(breadcrumb.innerHTML).includes('href="index.html"'), `home breadcrumb link: ${breadcrumb.innerHTML}`);
+        assert(String(breadcrumb.innerHTML).includes('href="/"'), `home breadcrumb link: ${breadcrumb.innerHTML}`);
 
         // Bootstrap: stages page from body[data-page] + query string
         vm.runInContext(`document.body.dataset.page = 'stages';`, sandbox);

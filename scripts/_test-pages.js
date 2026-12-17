@@ -44,7 +44,8 @@ check('pages: all 6 HTML pages declare the right data-page, containers and canon
             `${file}: missing <body data-page="${page}">`);
         assert(/<div id="content"/.test(html), `${file}: missing #content`);
         assert(/<nav id="breadcrumb"/.test(html), `${file}: missing #breadcrumb`);
-        assert(/<a href="index\.html">Home<\/a>/.test(html), `${file}: breadcrumb home link must point to index.html`);
+        assert(/<a href="\/">Home<\/a>/.test(html), `${file}: breadcrumb home link must point to /`);
+        assert(!/href="index\.html"/.test(html), `${file}: internal links must not expose index.html`);
         assert(html.includes('href="css/style.css"'), `${file}: missing css/style.css link`);
         assert(html.includes('href="css/theme.css"'), `${file}: missing css/theme.css link (Battle HUD theme)`);
         assert(!/class="site-nav"/.test(html), `${file}: top nav shortcuts must be removed (home landing is the hub)`);

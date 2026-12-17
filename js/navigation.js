@@ -90,7 +90,7 @@ function parseQueryString(search) {
 function buildPageUrl(page, eventId = null, stageId = null, battleId = null, phaseId = null, options = null) {
     switch (page) {
         case 'home':
-            return 'index.html';
+            return '/';
         case 'events':
             return 'events.html';
         case 'stages':
@@ -102,7 +102,7 @@ function buildPageUrl(page, eventId = null, stageId = null, battleId = null, pha
         case 'damage-calculator':
             return 'damage-calculator.html' + buildQueryString({ mode: options && options.mode ? options.mode : null });
         default:
-            return 'index.html';
+            return '/';
     }
 }
 
@@ -298,11 +298,11 @@ function updateBreadcrumb() {
     }
 
     if (currentPage === 'events') {
-        breadcrumbDiv.innerHTML = '<a href="index.html">Home</a> &gt; <span aria-current="page">Events</span>';
+        breadcrumbDiv.innerHTML = '<a href="/">Home</a> &gt; <span aria-current="page">Events</span>';
         return;
     }
 
-    let html = '<a href="index.html">Home</a>';
+    let html = '<a href="/">Home</a>';
 
     if (currentPage === 'damage-calculator') {
         html += ' &gt; Damage Calculator';
