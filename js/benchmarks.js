@@ -9,12 +9,15 @@
  */
 // ── Boss benchmarks ─────────────────────────────────────────────────────────
 // Mirrors scripts/find-max-bosses.js:
-//   • final boss = first enemy of the last phase of the last battle of a stage,
+//   • final boss = enemy with the highest weighted metric m across all phases
+//     of the last battle of a stage (phase order does not matter),
 //   • metric m = a + C·a·(b − a)/b, where a = highest attack with default
 //     passives and b = highest attack with worst-case passives,
-//   • "Recent Events": per type/class, the newest boss whose m beats the
-//     average of the last N events (N grows by 5), else the key's best m,
-//   • "Highest Damage Bosses": the 5 highest m above the last-5-events average.
+//   • "Recent Events": per type/class, the newest enemy of the last battle
+//     (any phase) whose m beats the last-N-events average of stage samples
+//     (N grows by 5), else the key's best m,
+//   • "Highest Damage Bosses": the 5 highest-m enemy candidates above the
+//     last-5-events average of stage samples.
 const BENCHMARK_TYPES = ['STR', 'PHY', 'INT', 'TEQ', 'AGL'];
 const BENCHMARK_CLASSES = ['Super', 'Extreme'];
 const BENCHMARK_WINDOW_STEP = 5;
@@ -24,14 +27,94 @@ function getBenchmarkKeys() {
     return BENCHMARK_TYPES.flatMap(type => BENCHMARK_CLASSES.map(cls => `${type}_${cls}`));
 }
 
-/** Last battle → last phase → first enemy of a stage (null when empty). */
-function getStageFinalBoss(stage) {
+/**
+ * Every enemy of every phase of the stage's last battle, with its type/class
+ * and benchmark metric. Cached per stage object so both the stage-boss sample
+ * and the type×class candidate pool reuse the same expensive passive search.
+ */
+function getStageLastBattleEnemies(stage) {
+    if (!stage) return [];
+    if (benchmarkStageEnemyCache.has(stage)) return benchmarkStageEnemyCache.get(stage);
+
     const battles = stage.battles && stage.battles.length
         ? stage.battles
         : [{ id: 'legacy-battle', name: 'Battle', phases: stage.phases || [] }];
-    const battle = battles[battles.length - 1];
-    const phase = battle && battle.phases && battle.phases[battle.phases.length - 1];
-    return phase ? { battle, phase, enemy: (phase.enemies || [])[0] } : null;
+    const battle = Array.isArray(battles) ? battles[battles.length - 1] : null;
+    const rows = [];
+
+    if (battle && Array.isArray(battle.phases)) {
+        battle.phases.forEach(phase => {
+            ((phase && phase.enemies) || []).forEach(enemy => {
+                if (!enemy || !enemy.id) return;
+                const info = getEnemyInfoFromIcon(enemy.typeIcon);
+                const key = info.type && info.class ? `${info.type}_${info.class}` : null;
+                const standardInputs = getBenchmarkStandardInputs(phase, enemy);
+                const fullInputs = getBenchmarkFullInputs(phase, enemy);
+                const metric = getBenchmarkMetric(enemy, standardInputs, fullInputs);
+                rows.push({ battle, phase, enemy, info, key, standardInputs, fullInputs, metric });
+            });
+        });
+    }
+
+    benchmarkStageEnemyCache.set(stage, rows);
+    return rows;
+}
+
+/**
+ * Stage sample ("final boss"): the enemy with the highest weighted metric m
+ * across all phases of the last battle. Used for the event averages and the
+ * "Highest Damage Bosses" ranking.
+ */
+function getStageFinalBoss(stage) {
+    const rows = getStageLastBattleEnemies(stage);
+    if (!rows.length) return null;
+    return rows.reduce((best, row) => (row.metric.m > best.metric.m ? row : best), rows[0]);
+}
+
+/**
+ * Enemy candidate pool for "Recent Events" and "Highest Damage Bosses": every
+ * enemy of the last battle of every visible stage, newest event first. Within
+ * a stage the enemies are ordered by descending m so the highest-m enemy of a
+ * given type/class is always preferred. The stage sample (`getStageFinalBoss`)
+ * is used only for the last-N-events average thresholds.
+ */
+function getAllBenchmarkEnemyCandidates() {
+    if (benchmarkEnemyCandidateCache) return benchmarkEnemyCandidateCache;
+    const events = gameData.events || [];
+    const candidates = [];
+
+    for (let eventIndex = events.length - 1; eventIndex >= 0; eventIndex--) {
+        const event = events[eventIndex];
+        const stages = (event.stages || []).filter(stage => stage.visible !== false);
+        for (let i = stages.length - 1; i >= 0; i--) {
+            const stage = stages[i];
+            getStageLastBattleEnemies(stage)
+                .filter(row => row.key)
+                .slice()
+                .sort((first, second) => second.metric.m - first.metric.m)
+                .forEach(row => {
+                    candidates.push({
+                        event,
+                        stage,
+                        battle: row.battle,
+                        phase: row.phase,
+                        enemy: row.enemy,
+                        type: row.info.type,
+                        class: row.info.class,
+                        key: row.key,
+                        eventIndex,
+                        standardInputs: row.standardInputs,
+                        fullInputs: row.fullInputs,
+                        a: row.metric.a,
+                        b: row.metric.b,
+                        m: row.metric.m,
+                    });
+                });
+        }
+    }
+
+    benchmarkEnemyCandidateCache = candidates;
+    return candidates;
 }
 
 /** Highest ATK value an enemy formula reaches with the given passive inputs. */
@@ -65,6 +148,8 @@ function getBenchmarkMetric(enemy, standardInputs, fullInputs) {
 }
 
 let benchmarkBossCache = null;
+const benchmarkStageEnemyCache = new Map();
+let benchmarkEnemyCandidateCache = null;
 
 /**
  * Every final boss of every visible stage, newest event first, with the inputs
@@ -85,9 +170,7 @@ function getAllBenchmarkBosses() {
             const finalBoss = getStageFinalBoss(stage);
             if (!finalBoss || !finalBoss.enemy) continue;
             const info = getEnemyInfoFromIcon(finalBoss.enemy.typeIcon);
-            const standardInputs = getBenchmarkStandardInputs(finalBoss.phase, finalBoss.enemy);
-            const fullInputs = getBenchmarkFullInputs(finalBoss.phase, finalBoss.enemy);
-            const metric = getBenchmarkMetric(finalBoss.enemy, standardInputs, fullInputs);
+            const { standardInputs, fullInputs, metric } = finalBoss;
             bosses.push({
                 event,
                 stage,
@@ -131,7 +214,10 @@ function getBenchmarkAverage(bosses, eventCount, size) {
  * @returns {Array<Object>} boss entries in type/class order
  */
 function getRecentBossEntries() {
+    // Thresholds use the per-stage sample (one boss per stage); type/class
+    // picks search every enemy of the last battle of each stage.
     const bosses = getAllBenchmarkBosses();
+    const candidates = getAllBenchmarkEnemyCandidates();
     const eventCount = (gameData.events || []).length;
     const keys = getBenchmarkKeys();
     const picked = new Map();
@@ -142,17 +228,17 @@ function getRecentBossEntries() {
         const threshold = getBenchmarkAverage(bosses, eventCount, size);
         for (const key of keys) {
             if (picked.has(key)) continue;
-            const boss = bosses.find(item => item.key === key && item.m > threshold);
+            const boss = candidates.find(item => item.key === key && item.m > threshold);
             if (boss) picked.set(key, boss);
         }
         if (keys.every(key => picked.has(key))) break;
     }
 
-    // Fallback: the strongest boss of that type/class across every event.
+    // Fallback: the strongest enemy of that type/class across every event.
     for (const key of keys) {
         if (picked.has(key)) continue;
         let best = null;
-        for (const boss of bosses) {
+        for (const boss of candidates) {
             if (boss.key !== key) continue;
             if (!best || boss.m > best.m) best = boss;
         }
@@ -163,16 +249,18 @@ function getRecentBossEntries() {
 }
 
 /**
- * "Highest Damage Bosses": the hardest-hitting final bosses overall — ranked by
- * the same metric and filtered to those above the last-5-events average.
+ * "Highest Damage Bosses": the hardest-hitting enemies across the last battles
+ * of all stages (all enemy candidates, not just the stage sample) — ranked by
+ * metric m and filtered to those above the last-5-events average.
  * @param {number} [limit] - How many bosses to return (default 5)
  * @returns {Array<Object>} boss entries, strongest first
  */
 function getHighestDamageBosses(limit = 5) {
     const bosses = getAllBenchmarkBosses();
+    const candidates = getAllBenchmarkEnemyCandidates();
     const eventCount = (gameData.events || []).length;
     const threshold = getBenchmarkAverage(bosses, eventCount, BENCHMARK_WINDOW_STEP);
-    return bosses
+    return candidates
         .filter(boss => boss.m > threshold)
         .sort((first, second) => second.m - first.m)
         .slice(0, limit);
@@ -241,10 +329,13 @@ function restoreBenchmarkInputs(scope) {
     scope.querySelectorAll('input').forEach(element => {
         if (!element.id) return;
         let saved = damageCalculatorSession.benchmarkInputs[element.id];
-        if (!saved && scope.__benchmarkEntry && scope.__benchmarkEntry.phase.globalInputs) {
-            const inputId = String(element.id).split('_').slice(1).join('_');
+        if (!saved && scope.__benchmarkEntry && scope.__benchmarkEntry.phase.globalInputs && element.type === 'checkbox') {
+            const inputId = (element.dataset && element.dataset.inputId)
+                || String(element.id).split('_').slice(1).join('_');
             const globalInput = scope.__benchmarkEntry.phase.globalInputs.find(candidate => candidate.id === inputId);
-            if (globalInput) saved = { type: 'checkbox', value: globalInput.default === true };
+            if (globalInput && globalInput.type === 'checkbox') {
+                saved = { type: 'checkbox', value: globalInput.default === true };
+            }
         }
         if (!saved) return;
         if (element.type === 'checkbox') element.checked = saved.value === true;
@@ -648,19 +739,44 @@ function renderEditableBenchmarkCard(container, entry, characterInputs, options 
     const inputPanel = document.createElement('div');
     inputPanel.className = 'dc-benchmark-inputs';
     const inputGroups = [];
+    const cardInputDefs = [];
     let hasPanelContent = false;
 
+    // Each benchmark card owns its own inputs: phase-wide inputs get a card-
+    // specific id (phase + enemy) so two enemies of the same phase never share
+    // a DOM id, and refresh() reads values directly from this card.
+    const readCardInputOverrides = () => {
+        const overrides = { ...defeatedOverrides };
+        cardInputDefs.forEach(({ input, domId }) => {
+            const element = card.querySelector(`[id="${domId}"]`);
+            if (!element) return;
+            if (input.type === 'checkbox') {
+                overrides[input.id] = !!element.checked;
+                return;
+            }
+            const raw = String(element.value ?? '').trim();
+            if (raw === '') {
+                overrides[input.id] = input.default ?? 0;
+                return;
+            }
+            const parsed = parseNumericInput(raw);
+            if (!isNaN(parsed)) overrides[input.id] = parsed;
+        });
+        return overrides;
+    };
+
     const refresh = () => {
-        const result = calculateBossDamage(entry, card, characterInputs, defeatedOverrides);
+        const result = calculateBossDamage(entry, card, characterInputs, readCardInputOverrides());
         fillBossDamageValues(damageValues, entry, result);
     };
 
     for (const input of getBossInputDefinitions(entry)) {
         const isGlobal = (entry.phase.globalInputs || []).some(item => item.id === input.id);
-        const domId = AppConfig.idPatterns.input(isGlobal ? entry.phase.id : entry.enemy.id, input.id);
+        const ownerId = isGlobal ? `${entry.phase.id}__${entry.enemy.id}` : entry.enemy.id;
+        const domId = AppConfig.idPatterns.input(ownerId, input.id);
         const saved = damageCalculatorSession.benchmarkInputs[domId];
         const group = createInputField(
-            isGlobal ? entry.phase.id : entry.enemy.id,
+            ownerId,
             input,
             refresh,
             saved ? saved.value : undefined
@@ -668,6 +784,7 @@ function renderEditableBenchmarkCard(container, entry, characterInputs, options 
         if (!group) continue;
         const element = group.querySelector(`[id="${domId}"]`);
         if (element) {
+            if (element.dataset) element.dataset.inputId = input.id;
             // Persist on every interaction: number fields with bounds only call
             // their recalc callback on blur, but the value must be remembered
             // (and live-refreshed) as soon as it changes.
@@ -675,6 +792,7 @@ function renderEditableBenchmarkCard(container, entry, characterInputs, options 
             ['input', 'change', 'blur'].forEach(type => element.addEventListener(type, remember));
             if (input.type === 'number') element.addEventListener('input', refresh);
         }
+        cardInputDefs.push({ input, domId });
         inputGroups.push(group);
     }
 
@@ -748,7 +866,7 @@ function renderEditableBenchmarkCard(container, entry, characterInputs, options 
     // the user left it when they visited an event phase and returned.
     restoreBenchmarkInputs(card);
 
-    const damageResult = calculateBossDamage(entry, card, characterInputs, defeatedOverrides);
+    const damageResult = calculateBossDamage(entry, card, characterInputs, readCardInputOverrides());
     const damageValues = createBossDamageValues(entry, damageResult.damageResults, damageResult.enemyAttackResults);
     const damageSlot = createRecentDamageColumn(
         'Damage received',

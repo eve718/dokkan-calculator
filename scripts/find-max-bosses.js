@@ -29,9 +29,7 @@ vm.runInContext(`
         const battles = stage.battles && stage.battles.length ? stage.battles : [{ phases: stage.phases || [] }];
         const battle = battles[battles.length - 1];
         if (!battle) return null;
-        const phase = battle.phases && battle.phases[battle.phases.length - 1];
-        if (!phase) return null;
-        return { phase, enemy: phase.enemies && phase.enemies[0] };
+        return { phases: battle.phases || [] };
     };
 
     const getMaxAttack = (enemy, inputs) => {
@@ -74,25 +72,55 @@ vm.runInContext(`
         for (const c of ['Super','Extreme'])
             allKeys.push(t + '_' + c);
 
-    // Newest → oldest list of every final boss.
+    // Newest → oldest list of every final boss (highest-m enemy across the last battle's phases).
     const bosses = [];
+    // Every enemy of the last battle of each stage (used for type×class picks and top damage).
+    const candidates = [];
     for (let ei = events.length - 1; ei >= 0; ei--) {
         const event = events[ei];
         const stages = (event.stages || []).filter(s => s.visible !== false);
         for (let si = stages.length - 1; si >= 0; si--) {
             const stage = stages[si];
             const bd = getFinalBoss(stage);
-            if (!bd || !bd.enemy) continue;
-            const info = getEnemyInfoFromIcon(bd.enemy.typeIcon);
+            if (!bd || !bd.phases.length) continue;
+            let enemy = null;
+            let chosenMetric = null;
+            const stageCandidates = [];
+            for (const phase of bd.phases) {
+                for (const candidate of phase.enemies || []) {
+                    if (!candidate || !candidate.id) continue;
+                    const metric = bossMetric(phase, candidate);
+                    if (!enemy || metric.m > chosenMetric.m) {
+                        enemy = candidate;
+                        chosenMetric = metric;
+                    }
+                    const info = getEnemyInfoFromIcon(candidate.typeIcon);
+                    const key = (info && info.type && info.class) ? info.type + '_' + info.class : null;
+                    if (key) {
+                        stageCandidates.push({
+                            eventIndex: ei,
+                            eventName:  event.name,
+                            stageName:  stage.name,
+                            enemyName:  candidate.name,
+                            info, key,
+                            a: metric.a, b: metric.b, m: metric.m
+                        });
+                    }
+                }
+            }
+            if (!enemy) continue;
+            const info = getEnemyInfoFromIcon(enemy.typeIcon);
             const key = (info && info.type && info.class) ? info.type + '_' + info.class : null;
-            const { a, b, m } = bossMetric(bd.phase, bd.enemy);
+            const { a, b, m } = chosenMetric;
             bosses.push({
                 eventIndex: ei,
                 eventName:  event.name,
                 stageName:  stage.name,
-                enemyName:  bd.enemy.name,
+                enemyName:  enemy.name,
                 info, key, a, b, m
             });
+            stageCandidates.sort((p, q) => q.m - p.m);
+            for (const item of stageCandidates) candidates.push(item);
         }
     }
 
@@ -120,7 +148,7 @@ vm.runInContext(`
 
         const avg = avgFor(N);
         for (const k of unfound) {
-            for (const x of bosses) {
+            for (const x of candidates) {
                 if (x.key !== k) continue;
                 if (x.m > avg) {
                     byKey[k] = {
@@ -144,7 +172,7 @@ vm.runInContext(`
     for (const k of allKeys) {
         if (byKey[k]) continue;
         let best = null;
-        for (const x of bosses) {
+        for (const x of candidates) {
             if (x.key !== k) continue;
             if (!best || x.m > best.m) best = x;
         }
@@ -181,11 +209,11 @@ vm.runInContext(`
 
     // ── Top 5 (any type/class) against the last-5-events average ────────
     const baseAvg = avgFor(WINDOW_STEP);
-    const candidates = bosses.filter(x => x.m > baseAvg);
-    candidates.sort((p, q) => q.m - p.m);
+    const topCandidates = candidates.filter(x => x.m > baseAvg);
+    topCandidates.sort((p, q) => q.m - p.m);
 
     console.log('\\n── Top 5 bosses by per-boss weighted metric (any type/class, > last-5 avg) ──');
-    candidates.slice(0, 5).forEach((x, i) => {
+    topCandidates.slice(0, 5).forEach((x, i) => {
         const t = (x.info && x.info.type)  || '?';
         const c = (x.info && x.info.class) || '?';
         console.log(

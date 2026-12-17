@@ -1,7 +1,7 @@
 /**
  * Game Data Module
  * 
- * Defines the complete data structure for the Dokkan Battle ATK calculator.
+ * Defines the complete data structure for the Dokkan Battle Enemy Calculator.
  * Organized hierarchically: events â†’ stages â†’ battles â†’ phases â†’ enemies
  * 
  * Each enemy object includes:

@@ -1,12 +1,12 @@
 {
   "name": "dokkan-calculator",
   "version": "1.0.0",
-  "description": "Free Dokkan Battle ATK calculator for players - predict enemy attack damage during fights",
+  "description": "Dokkan Battle Enemy Calculator - boss ATK & damage you take",
   "scripts": {
     "new-entry": "node scripts/new-entry.js",
     "dokkandb-preview": "node scripts/dokkandb-preview.js",
     "generate-og-image": "node scripts/generate-og-image.js",
-    "test": "node scripts/validate-data.js && node scripts/verify-dist.js && node scripts/_test-damage-engine.js && node scripts/_test-pages.js && node scripts/_test-persist.js && node scripts/_test-damage-page.js && node scripts/_test-dist.js",
+    "test": "node scripts/validate-data.js && node scripts/verify-dist.js && node scripts/_test-damage-engine.js && node scripts/_test-pages.js && node scripts/_test-persist.js && node scripts/_test-damage-page.js && node scripts/_test-scroll.js && node scripts/_test-dist.js",
     "check": "node scripts/validate-data.js && node scripts/verify-dist.js && node scripts/_test-damage-engine.js && node scripts/_test-pages.js && node scripts/_test-dist.js",
     "verify-dist": "node scripts/verify-dist.js",
     "preobfuscate": "npm run generate-og-image && echo 'Original files ready for obfuscation'",

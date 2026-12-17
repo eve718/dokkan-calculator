@@ -119,7 +119,11 @@ function navigateTo(page, eventId = null, stageId = null, battleId = null, phase
 /** Update the address bar without reloading (phase tabs, DC mode, …). */
 function replaceCurrentUrl(url) {
     if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
-        try { window.history.replaceState(null, '', url); } catch (error) { /* ignore */ }
+        try {
+            // Preserve scroll-memory markers (and any other state) on replace.
+            const state = window.history.state;
+            window.history.replaceState(state == null ? null : state, '', url);
+        } catch (error) { /* ignore */ }
     }
 }
 
@@ -165,9 +169,9 @@ function createWelcomeCard(onBrowse) {
     const list = document.createElement('ol');
     list.className = 'welcome-steps';
     [
-        'Pick the event, stage and battle you’re fighting.',
+        'Browse events and pick the stage, battle and enemy you’re facing.',
         'Set the scenario — enemy ATK values update as you type.',
-        'Switch to My Damage and enter your character to see the damage you take.',
+        'Switch to My Damage for the damage you take, or use the Damage Calculator for Boss Benchmarks.',
     ].forEach(text => {
         const item = document.createElement('li');
         item.textContent = text;
@@ -472,13 +476,22 @@ function showEventsPage(container) {
             
             if (event.image) {
                 const img = document.createElement('img');
+                const base = event.image.replace(/\.webp$/i, '');
                 img.src = event.image;
+                img.srcset = `${base}-240.webp 240w, ${base}-360.webp 360w, ${event.image} 480w, ${base}-640.webp 640w`;
+                img.sizes = '(max-width: 768px) 30vw, (max-width: 992px) 28vw, 230px';
+                img.onerror = () => {
+                    if (img.hasAttribute('srcset')) {
+                        img.removeAttribute('srcset');
+                        img.src = event.image;
+                    }
+                };
                 img.alt = event.name || 'Event';
                 img.className = 'event-image';
                 img.loading = 'lazy';
                 img.decoding = 'async';
-                img.width = 300;
-                img.height = 150;
+                img.width = 480;
+                img.height = 344;
                 card.appendChild(img);
             }
 

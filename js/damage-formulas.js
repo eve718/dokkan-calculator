@@ -73,13 +73,27 @@
  *   where guardMulti = 0.80, or 0.80 − typeDefBoostLv × 0.01 if type disadvantage, and
  *   effectiveDEF* = effectiveDEF × (1 − defIgnorePct/100) for crits.
  *
- * All results floored at 1 (values ≤ 0 → 'DD', double digits).
+ * Values ≤ 0 map to 'DD' ("Double Digits"), also when ATK itself is 0.
  */
 
 // ─── Type helpers ─────────────────────────────────────────────────────────────
 
 const TYPE_CYCLE = { STR: 'PHY', PHY: 'INT', INT: 'TEQ', TEQ: 'AGL', AGL: 'STR' };
 const CRIT_ATK_MULTIPLIER = 1.5;
+
+/**
+ * Turn raw min/max damage into the displayed range. Any bound ≤ 0 becomes the
+ * 'DD' marker, rendered in the UI as "Double Digits".
+ * @param {number} rawMin
+ * @param {number} rawMax
+ * @returns {{min: number|string, max: number|string}}
+ */
+function normalizeDamageRange(rawMin, rawMax) {
+    return {
+        min: rawMin <= 0 ? 'DD' : Math.round(rawMin),
+        max: rawMax <= 0 ? 'DD' : Math.round(rawMax),
+    };
+}
 
 /**
  * Returns 'advantage' | 'neutral' | 'disadvantage' from the enemy's perspective.
@@ -194,7 +208,7 @@ const createDefaultDamageFormula = () => function (data) {
     const result = {};
 
     for (const [atkKey, atkValue] of Object.entries(enemyAttackResults)) {
-        if (typeof atkValue !== 'number' || atkValue <= 0) continue;
+        if (typeof atkValue !== 'number') continue;
 
         const damageKey = atkKey.replace(/_atk\d*$/, (m) => m.replace('_atk', '_damage'));
         const defIgnorePct = enemyProperties[atkKey + '_def_ignore'] || 0;   // % (0–100)
@@ -216,11 +230,8 @@ const createDefaultDamageFormula = () => function (data) {
         const rawMin = computeDamage(atkMin);
         const rawMax = computeDamage(atkMax);
 
-        // Values ≤ 0 map to DD (random 1–255)
-        const finalMin = rawMin <= 0 ? 'DD' : Math.round(rawMin);
-        const finalMax = rawMax <= 0 ? 'DD' : Math.round(rawMax);
-
-        result[damageKey] = { min: finalMin, max: finalMax };
+        // Values ≤ 0 map to 'DD' ("Double Digits")
+        result[damageKey] = normalizeDamageRange(rawMin, rawMax);
     }
 
     return result;

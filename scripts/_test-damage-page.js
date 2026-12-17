@@ -553,13 +553,15 @@ check('benchmarks: "Highest Damage Bosses" lists 5 ranked, live cards', () => {
         'the active sub-tab did not switch');
 
     const cards = findByClass(pageRoot, 'dc-recent-grid').children;
-    assert(cards.length === 5, `expected 5 bosses, got ${cards.length}`);
+    assert(cards.length > 0 && cards.length <= 5,
+        `expected 1-5 bosses above the last-5 average, got ${cards.length}`);
     const ranks = cards.map(card => {
         const badge = findByClass(card, 'dc-recent-rank');
         assert(!!badge, 'rank badge missing');
         return textOf(badge);
     });
-    assert(ranks.join(',') === '#1,#2,#3,#4,#5', `unexpected rank badges: ${ranks.join(',')}`);
+    const expectedRanks = cards.map((_, i) => `#${i + 1}`).join(',');
+    assert(ranks.join(',') === expectedRanks, `unexpected rank badges: ${ranks.join(',')}`);
 
     const metrics = JSON.parse(vm.runInContext(
         `JSON.stringify(getHighestDamageBosses().map(boss => boss.m))`, sandbox));
@@ -599,7 +601,8 @@ check('benchmarks: top list matches scripts/find-max-bosses.js', () => {
             where: boss.event.name + ' / ' + boss.stage.name,
         })))`, sandbox));
 
-    assert(referenceTop.length === 5, `reference script printed ${referenceTop.length} top bosses`);
+    assert(referenceTop.length > 0 && referenceTop.length <= 5,
+        `reference script printed ${referenceTop.length} top bosses (expected 1-5)`);
     assert(app.length === referenceTop.length, `expected ${referenceTop.length} bosses, got ${app.length}`);
     app.forEach((boss, i) => {
         const ref = referenceTop[i];
@@ -636,6 +639,73 @@ check('benchmarks: "Recent Events" picks match scripts/find-max-bosses.js', () =
             `${ref.key}: a/b ${boss.standard}/${boss.full} ≠ ${ref.standard}/${ref.full}`);
     });
     console.log(`      (recent: ${app.map(boss => boss.name).join(', ')})`);
+});
+
+check('benchmarks: final boss is the highest-metric enemy across last-battle phases', () => {
+    const rows = JSON.parse(vm.runInContext(`
+        (() => {
+            const out = [];
+            for (const event of gameData.events || []) {
+                for (const stage of event.stages || []) {
+                    if (stage.visible === false) continue;
+                    const battles = stage.battles && stage.battles.length ? stage.battles : [{ phases: stage.phases || [] }];
+                    const battle = battles[battles.length - 1];
+                    const phases = (battle && battle.phases) || [];
+                    let expectedId = null;
+                    let expectedM = -Infinity;
+                    let candidates = 0;
+                    for (const phase of phases) {
+                        for (const enemy of (phase.enemies || []).filter(item => item && item.id)) {
+                            candidates++;
+                            const standard = getBenchmarkStandardInputs(phase, enemy);
+                            const full = getBenchmarkFullInputs(phase, enemy);
+                            const m = getBenchmarkMetric(enemy, standard, full).m;
+                            if (m > expectedM) { expectedM = m; expectedId = enemy.id; }
+                        }
+                    }
+                    const chosen = getStageFinalBoss(stage);
+                    out.push({ stage: stage.name, candidates, expectedId, chosenId: chosen && chosen.enemy && chosen.enemy.id });
+                }
+            }
+            return JSON.stringify(out);
+        })()
+    `, sandbox));
+    assert(rows.length > 0, 'expected benchmark stages in the data');
+    assert(rows.some(row => row.candidates > 1), 'expected stages with multiple enemy candidates');
+    rows.forEach(row => {
+        assert(row.chosenId === row.expectedId,
+            `stage ${row.stage}: expected ${row.expectedId} (highest m), got ${row.chosenId}`);
+    });
+    console.log(`      (${rows.length} stages · ${rows.filter(row => row.candidates > 1).length} with multiple candidates picked by highest m)`);
+});
+
+check('benchmarks: Recent and Top lists use every enemy of the last battle (stage sample only for averages)', () => {
+    const result = JSON.parse(vm.runInContext(`
+        (() => {
+            const recent = getRecentBossEntries();
+            const phySuper = recent.find(boss => boss.key === 'PHY_Super');
+            const top = getHighestDamageBosses();
+            const topHasNonStageBoss = top.some(boss => {
+                const stageBoss = getStageFinalBoss(boss.stage);
+                return stageBoss && stageBoss.enemy.id !== boss.enemy.id;
+            });
+            return JSON.stringify({
+                phySuper: phySuper ? phySuper.enemy.name : null,
+                candidateCount: getAllBenchmarkEnemyCandidates().length,
+                stageSampleCount: getAllBenchmarkBosses().length,
+                topCount: top.length,
+                topHasNonStageBoss,
+            });
+        })()
+    `, sandbox));
+    assert(result.candidateCount > result.stageSampleCount,
+        `enemy candidate pool (${result.candidateCount}) must include more than stage samples (${result.stageSampleCount})`);
+    assert(!!result.phySuper && /Trunks/i.test(result.phySuper),
+        `PHY_Super should pick Super Saiyan Trunks (Future), got ${result.phySuper}`);
+    assert(result.topCount > 0, 'top list must not be empty');
+    assert(result.topHasNonStageBoss,
+        'Highest Damage Bosses must also consider non-stage-sample enemies of the last battle');
+    console.log(`      (candidates: ${result.candidateCount} vs stage samples: ${result.stageSampleCount} · PHY_Super: ${result.phySuper})`);
 });
 
 check('responsive: tool-card spacing, event artwork and benchmark containers', () => {
@@ -788,6 +858,57 @@ check('benchmarks: state survives a phase round trip (sub-section + edits)', () 
         && rehydrated.saved && String(rehydrated.saved.value) === '12345',
         `loadDamageCalculatorSession must restore the saved state, got ${JSON.stringify(rehydrated)}`);
     console.log(`      (round trip kept sub-section "top" and ${editedId} = ${restored.value})`);
+});
+
+check('benchmarks: card-scoped inputs update live and zero damage rolls Double Digits (1-255)', () => {
+    const root = vm.runInContext(`
+        (() => {
+            const r = document.createElement('div');
+            r.id = 'page-root-input-check';
+            document.body.appendChild(r);
+            showDamageCalculatorPage(r, 'benchmarks');
+            return r;
+        })()
+    `, sandbox);
+    const subtabs = childrenByClass(findByClass(root, 'dc-subtabs'), 'dc-subtab');
+    subtabs[1].dispatchEvent(new EventCtor('click')); // Highest Damage Bosses
+    const cards = findAllByClass(root, 'dc-recent-boss');
+
+    const ids = root.querySelectorAll('input').map(el => el.id).filter(Boolean);
+    assert(ids.length > 0 && new Set(ids).size === ids.length,
+        'benchmark card inputs must not share duplicate DOM ids');
+
+    const headingOf = card => {
+        const info = findByClass(card, 'dc-recent-info');
+        const heading = info && (info.children || []).find(child => child.tagName === 'H3');
+        return heading ? heading.textContent : '';
+    };
+    const inputByDataId = (card, logicalId) =>
+        card.querySelectorAll('input').find(el => el.dataset && el.dataset.inputId === logicalId);
+
+    // Gohan (Kid) TEQ, Phase 1: the phase-wide "current turn" input must update its card live.
+    const gohanCard = cards.find(card => /Gohan \(Kid\)/.test(headingOf(card)) && inputByDataId(card, 'turn_count'));
+    assert(!!gohanCard, 'Gohan (Kid) TEQ card with phase-wide turn_count input not found');
+    const turnInput = inputByDataId(gohanCard, 'turn_count');
+    const gohanColumn = findByClass(gohanCard, 'dc-recent-damage-column');
+    const gohanBefore = textOf(gohanColumn);
+    turnInput.value = '4';
+    turnInput.dispatchEvent(new EventCtor('input'));
+    assert(textOf(gohanColumn) !== gohanBefore,
+        `phase-wide current turn did not refresh Gohan (Kid) output (${gohanBefore})`);
+
+    // Vegeta INT at 100% passive ATK debuff: outputs must remain and roll Double Digits 1..255.
+    const vegetaCard = cards.find(card => /^Vegeta$/.test(headingOf(card)) && inputByDataId(card, 'atk_debuff_passive'));
+    assert(!!vegetaCard, 'Vegeta card with ATK debuff input not found');
+    const debuffInput = inputByDataId(vegetaCard, 'atk_debuff_passive');
+    const vegetaColumn = findByClass(vegetaCard, 'dc-recent-damage-column');
+    debuffInput.value = '100';
+    debuffInput.dispatchEvent(new EventCtor('input'));
+    const vegetaText = textOf(vegetaColumn);
+    const ddCount = (vegetaText.match(/Double Digits/g) || []).length;
+    assert(ddCount > 0, `Vegeta damage outputs disappeared at 100% ATK debuff: ${vegetaText}`);
+    assert(!/\b0 DMG\b/.test(vegetaText), `Vegeta outputs must show Double Digits, got: ${vegetaText}`);
+    console.log(`      (unique card input ids; turn input live; ${ddCount} Double Digits outputs)`);
 });
 
 check('navigation: multi-page URLs, query parsing and bootstrap render', () => {

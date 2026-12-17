@@ -617,7 +617,7 @@ function readInputValue(def, ownerId, scopeEl) {
         || document.getElementById(domId);
     if (!el) return def.default ?? AppConfig.defaults.emptyInputValue;
     if (def.type === 'checkbox') return el.checked;
-    const raw = el.value.trim();
+    const raw = String(el.value ?? '').trim();
     if (raw === '') return def.default ?? AppConfig.defaults.emptyInputValue;
     const parsed = parseNumericInput(raw);
     return isNaN(parsed) ? (def.default ?? AppConfig.defaults.emptyInputValue) : parsed;
@@ -773,18 +773,15 @@ function calculateStandaloneDamage(enemyInputs, charInputs) {
     const TYPES   = ['STR', 'PHY', 'INT', 'TEQ', 'AGL'];
     const CLASSES = ['Super', 'Extreme'];
 
-    const computeDmg = (atkVal, relation, sameClass) => {
-        const dmg = computeAttackDamage({
-            atk: atkVal, relation, sameClass, isCrit, defIgnorePct,
-            effectiveDEF, dmgReductionPct, typeDefBoostLv, passiveGuard,
-        });
-        return dmg <= 0 ? 'DD' : Math.round(dmg);
-    };
-
-    const makeRange = (relation, sameClass) => ({
-        min: computeDmg(baseAtk, relation, sameClass),
-        max: computeDmg(baseAtk * 1.03, relation, sameClass),
+    const computeRawDmg = (atkVal, relation, sameClass) => computeAttackDamage({
+        atk: atkVal, relation, sameClass, isCrit, defIgnorePct,
+        effectiveDEF, dmgReductionPct, typeDefBoostLv, passiveGuard,
     });
+
+    const makeRange = (relation, sameClass) => normalizeDamageRange(
+        computeRawDmg(baseAtk, relation, sameClass),
+        computeRawDmg(baseAtk * 1.03, relation, sameClass)
+    );
 
     const results = {};
     for (const enemyType of TYPES) {

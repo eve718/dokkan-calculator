@@ -53,10 +53,14 @@ function createCharacterTooltip(text) {
     tipWrap.style.marginLeft = '4px';
 
     const helpIcon = document.createElement('span');
-    helpIcon.textContent = 'ⓘ';
+    helpIcon.innerHTML = INFO_ICON_SVG;
     helpIcon.style.cursor = 'help';
     helpIcon.style.color = 'var(--color-accent)';
-    helpIcon.style.fontSize = '0.8rem';
+    helpIcon.style.display = 'inline-flex';
+    helpIcon.style.alignItems = 'center';
+    helpIcon.style.justifyContent = 'center';
+    helpIcon.style.width = '14px';
+    helpIcon.style.height = '14px';
     helpIcon.style.lineHeight = '1';
     helpIcon.style.userSelect = 'none';
 

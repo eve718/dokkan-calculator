@@ -630,7 +630,7 @@ function createPhaseDamageCalculator(container, onModeChange) {
     // DEF note — always visible in damage mode
     const defNote = document.createElement('p');
     defNote.className = 'helper-note';
-    defNote.innerHTML = '\u24D8 The defense shown in battle is not always accurate. Calculate yours at <a href="https://dokkanstats.com/en/defcalculator/" target="_blank" rel="noopener noreferrer">dokkanstats.com</a>.';
+    defNote.innerHTML = '<span style="color:var(--color-accent);display:inline-flex;vertical-align:middle;margin-right:4px">' + INFO_ICON_SVG + '</span> The defense shown in battle is not always accurate. Calculate yours at <a href="https://dokkanstats.com/en/defcalculator/" target="_blank" rel="noopener noreferrer">dokkanstats.com</a>.';
     charInputsSection.appendChild(defNote);
 
     damageCalcContainer.appendChild(charInputsSection);

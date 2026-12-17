@@ -1,4 +1,4 @@
-# Dokkan Battle Enemy ATK & Damage Calculator
+# Dokkan Battle Enemy Calculator
 
 A free calculator for Dragon Ball Z Dokkan Battle players. Look up any boss's ATK values for your fight scenario, then switch to **My Damage** to see exactly how much damage your character takes — or open the standalone **Damage Calculator** with **Boss Benchmarks**.
 
@@ -16,6 +16,7 @@ A free calculator for Dragon Ball Z Dokkan Battle players. Look up any boss's AT
 - **Search** across events, stages, battles and enemies (word-prefix matching), preserved while browsing.
 - **Copy results** in ATK mode — share conditions and results with other players.
 - **Battle HUD UI (Direction A)** — brand-only sticky header, home landing with the dismissible onboarding card and two big links (Browse events / Damage Calculator), event cards with image + stage/enemy counts, compact page headers, segmented Enemy ATK / My Damage control, phase stepper and short contextual hints. Enemy ATK and character DEF inputs show comma thousands separators; Boss Benchmarks reuse the exact Browse events phase-input style on desktop and mobile, with multiple cards per row on desktop.
+- **Scroll memory & keyboard focus** — each visited page remembers its scroll offset (per URL, in `sessionStorage`); browser Back/Forward, breadcrumb links and in-page back buttons restore it instantly and focus the page so arrow keys/PageUp/PageDown/Space work without clicking first.
 - Mobile & desktop friendly: lazy images with explicit dimensions, non-blocking CSS/fonts, no runtime dependencies.
 
 ## How to Use

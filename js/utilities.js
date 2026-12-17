@@ -8,6 +8,13 @@
  * Clipboard Operations
  * Copy results and other content to clipboard
  */
+/** Crisp inline SVG info icon (avoids blurred glyph rendering in Edge). */
+const INFO_ICON_SVG = '<svg class="info-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false" style="display:inline-block;width:14px;height:14px;vertical-align:-2px;flex-shrink:0">'
+    + '<circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/>'
+    + '<circle cx="8" cy="4.9" r="1.05" fill="currentColor"/>'
+    + '<rect x="7.2" y="6.6" width="1.6" height="4.7" rx="0.8" fill="currentColor"/>'
+    + '</svg>';
+
 const ClipboardOps = {
     /**
      * Copy text to clipboard with visual feedback

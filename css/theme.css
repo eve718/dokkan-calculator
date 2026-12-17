@@ -39,6 +39,9 @@ body {
   color: var(--color-text);
 }
 
+/* Script-focusable body (scroll memory / keyboard scroll): no focus ring. */
+body[tabindex="-1"]:focus { outline: none; }
+
 .container {
   max-width: 1180px;
   padding: 20px 20px 32px;
@@ -418,6 +421,8 @@ h2.hero-title {
   aspect-ratio: 16 / 9;
   object-fit: cover;
   border-radius: 0;
+  image-rendering: auto;
+  image-rendering: high-quality;
 }
 
 .card-title-overlay {
@@ -1069,6 +1074,7 @@ select:focus-visible {
   border-color: var(--enemy-type-border, var(--color-border));
   background:
     linear-gradient(180deg, var(--enemy-type-tint, rgba(76, 201, 240, 0.1)) 0%, rgba(18, 28, 46, 0) 45%),
+    linear-gradient(0deg, var(--enemy-type-tint, rgba(76, 201, 240, 0.1)) 0%, rgba(18, 28, 46, 0) 45%),
     linear-gradient(180deg, #16243a 0%, #111b2c 100%);
 }
 
