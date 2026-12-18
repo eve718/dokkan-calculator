@@ -1,11 +1,13 @@
 /**
  * Navigation Module - Multi-Page App Helpers & Shared Page UI
  *
- * The site is split into static HTML pages (index.html, stages.html,
- * battles.html, enemies.html, damage-calculator.html). This module builds the
- * URLs, keeps the current page context in NavigationState, renders the
- * breadcrumb, and renders the events/stages/battles lists. Each page's
- * js/app.js entry reads the query string and calls the matching renderer.
+ * Public URLs are clean, root-relative routes (see `buildPageUrl`):
+ *   /events/, /events/<eventId>/, /events/<eventId>/<stageId>/[<battleId>/],
+ *   /damage-calculator/, /damage-calculator/benchmarks/
+ * This module builds the URLs, keeps the current page context in
+ * NavigationState, renders the breadcrumb, and renders the events/stages/battles
+ * lists. js/app.js resolves the pathname (with legacy `.html` fallback) and calls
+ * the matching renderer.
  */
 
 /**
@@ -18,6 +20,7 @@ const NavigationState = {
     currentStageId: null,
     currentBattleId: null,
     currentPhaseId: null,
+    currentDcMode: null,    // 'manual' | 'benchmarks' on the Damage Calculator route
     currentSearch: '',      // last search-bar query — persisted via sessionStorage
 
     update(updates) {
@@ -30,6 +33,7 @@ const NavigationState = {
         this.currentStageId = null;
         this.currentBattleId = null;
         this.currentPhaseId = null;
+        this.currentDcMode = null;
     }
 };
 
@@ -77,30 +81,84 @@ function parseQueryString(search) {
     return result;
 }
 
+/** Encode a route path segment safely. */
+function encodeRouteSegment(value) {
+    return encodeURIComponent(String(value));
+}
+
+/** Find a stage from the loaded data (used to choose single vs multi-battle URLs). */
+function findStageForRoute(eventId, stageId) {
+    if (typeof gameData === 'undefined' || !gameData || !Array.isArray(gameData.events)) return null;
+    if (eventId === null || eventId === undefined || stageId === null || stageId === undefined) return null;
+    const event = gameData.events.find(e => String(e.id) === String(eventId));
+    if (!event) return null;
+    return (event.stages || []).find(s => String(s.id) === String(stageId)) || null;
+}
+
+/** True when a stage has exactly one battle (its stage URL doubles as battle URL). */
+function isSingleBattleStageForRoute(eventId, stageId) {
+    const stage = findStageForRoute(eventId, stageId);
+    if (!stage) return false;
+    return getStageBattles(stage).length === 1;
+}
+
 /**
- * Build the URL of a page (multi-page app).
- * @param {string} page - events | stages | battles | enemies | damage-calculator
+ * Build a clean, root-relative URL for a page.
+ *
+ * URL shapes:
+ *   /events/
+ *   /events/<eventId>/
+ *   /events/<eventId>/<stageId>/                (single-battle stage or multi-battle list)
+ *   /events/<eventId>/<stageId>/<battleId>/     (multi-battle enemy page)
+ *   /damage-calculator/
+ *   /damage-calculator/benchmarks/
+ *
+ * Query string only carries UI state (`phase`, `mode=damage`); canonical paths
+ * never include `.html` and always end with a trailing slash.
+ *
+ * @param {string} page - home | events | stages | battles | enemies | damage-calculator
  * @param {string|null} eventId
  * @param {string|null} stageId
  * @param {string|null} battleId
  * @param {string|null} phaseId
- * @param {Object|null} options - { mode } for damage-calculator
- * @returns {string} relative URL (e.g. `enemies.html?event=1722&stage=...`)
+ * @param {Object|null} options - `{ mode }` for DC, or `{ mode: 'damage' }` for enemies
+ * @returns {string} root-relative clean URL
  */
 function buildPageUrl(page, eventId = null, stageId = null, battleId = null, phaseId = null, options = null) {
     switch (page) {
         case 'home':
             return '/';
         case 'events':
-            return 'events.html';
+            return '/events/';
         case 'stages':
-            return 'stages.html' + buildQueryString({ event: eventId });
+            if (eventId === null || eventId === undefined || eventId === '') return '/events/';
+            return `/events/${encodeRouteSegment(eventId)}/`;
         case 'battles':
-            return 'battles.html' + buildQueryString({ event: eventId, stage: stageId });
-        case 'enemies':
-            return 'enemies.html' + buildQueryString({ event: eventId, stage: stageId, battle: battleId, phase: phaseId });
+            if (eventId === null || eventId === undefined || eventId === ''
+                || stageId === null || stageId === undefined || stageId === '') {
+                return '/events/';
+            }
+            return `/events/${encodeRouteSegment(eventId)}/${encodeRouteSegment(stageId)}/`;
+        case 'enemies': {
+            if (eventId === null || eventId === undefined || eventId === ''
+                || stageId === null || stageId === undefined || stageId === '') {
+                return '/events/';
+            }
+            const singleBattle = isSingleBattleStageForRoute(eventId, stageId);
+            const hasBattleSegment = !singleBattle
+                && battleId !== null && battleId !== undefined && battleId !== '';
+            const path = hasBattleSegment
+                ? `/events/${encodeRouteSegment(eventId)}/${encodeRouteSegment(stageId)}/${encodeRouteSegment(battleId)}/`
+                : `/events/${encodeRouteSegment(eventId)}/${encodeRouteSegment(stageId)}/`;
+            return path + buildQueryString({
+                phase: phaseId,
+                mode: options && options.mode === 'damage' ? 'damage' : null,
+            });
+        }
         case 'damage-calculator':
-            return 'damage-calculator.html' + buildQueryString({ mode: options && options.mode ? options.mode : null });
+            return (options && options.mode === 'benchmarks')
+                ? '/damage-calculator/benchmarks/'
+                : '/damage-calculator/';
         default:
             return '/';
     }
@@ -309,14 +367,18 @@ function updateBreadcrumb() {
     let html = '<a href="/">Home</a>';
 
     if (currentPage === 'damage-calculator') {
-        html += ' &gt; Damage Calculator';
+        if (NavigationState.currentDcMode === 'benchmarks') {
+            html += ` &gt; <a href="${buildPageUrl('damage-calculator')}">Damage Calculator</a> &gt; Boss Benchmarks`;
+        } else {
+            html += ' &gt; Damage Calculator';
+        }
         breadcrumbDiv.innerHTML = html;
         return;
     }
 
     // Event pages always sit under the Events list: Home > Events > Event > ...
     if (currentPage === 'stages' || currentPage === 'battles' || currentPage === 'enemies') {
-        html += ' &gt; <a href="events.html">Events</a>';
+        html += ` &gt; <a href="${buildPageUrl('events')}">Events</a>`;
     }
 
     // Add event link if not on home page (current page crumb is plain text)
@@ -381,7 +443,7 @@ function escapeHtml(text) {
 
 /**
  * Home landing page: dismissible onboarding card and two big choices
- * (Browse events → events.html, Damage Calculator → damage-calculator.html).
+ * (Browse events → /events/, Damage Calculator → /damage-calculator/).
  */
 function showHomePage(container) {
     const welcomeCard = createWelcomeCard(() => navigateTo('events'));
@@ -426,7 +488,7 @@ function showHomePage(container) {
 }
 
 /**
- * Renders the event selection page (events.html): page header, search and
+ * Renders the event selection page (/events/): page header, search and
  * image-only event cards (titles intentionally removed).
  * @param {HTMLElement} container - DOM element to render events into
  */

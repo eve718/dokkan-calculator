@@ -847,8 +847,9 @@ check('benchmarks: state survives a phase round trip (sub-section + edits)', () 
     const imageLink = findByClass(candidate, 'dc-boss-image-link');
     assert(!!imageLink, 'benchmark cards must link to their phase');
     const phaseHref = String(imageLink.href || '');
-    assert(/^enemies\.html\?/.test(phaseHref) && /event=/.test(phaseHref) && /stage=/.test(phaseHref) && /battle=/.test(phaseHref) && /phase=/.test(phaseHref),
-        `benchmark link must point to enemies.html with event/stage/battle/phase, got ${phaseHref}`);
+    assert(/^\/events\/[^/]+\/[^/]+\/(?:[^/]+\/)?\?phase=[^&]+/.test(phaseHref)
+        && !/\.html/.test(phaseHref),
+        `benchmark link must point to clean phase URL with phase query, got ${phaseHref}`);
 
     // 4) edit a character value while on the phase screen (triggers a recalculation)
     const defense = pageRoot.querySelector('#char_defense');
@@ -984,29 +985,54 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
     sandbox.history = { replaceState: (state, title, url) => replaced.push(url) };
 
     try {
-        const eventId = vm.runInContext(
-            `String((gameData.events.find(e => (e.stages || []).length > 0) || gameData.events[0]).id)`, sandbox);
+        const ids = JSON.parse(vm.runInContext(`JSON.stringify((() => {
+            const singleEvent = gameData.events.find(e => (e.stages || []).some(s => getStageBattles(s).length === 1));
+            const multiEvent = gameData.events.find(e => (e.stages || []).some(s => getStageBattles(s).length > 1));
+            const singleStage = singleEvent.stages.find(s => getStageBattles(s).length === 1);
+            const multiStage = multiEvent.stages.find(s => getStageBattles(s).length > 1);
+            return {
+                singleEventId: String(singleEvent.id),
+                singleStageId: String(singleStage.id),
+                singleBattleId: String(getStageBattles(singleStage)[0].id),
+                multiEventId: String(multiEvent.id),
+                multiStageId: String(multiStage.id),
+                multiBattleId: String(getStageBattles(multiStage)[0].id),
+            };
+        })())`, sandbox));
+        const eventId = ids.singleEventId;
         const urls = JSON.parse(vm.runInContext(`JSON.stringify({
             home: buildPageUrl('home'),
             events: buildPageUrl('events'),
-            stages: buildPageUrl('stages', '${eventId}'),
-            battles: buildPageUrl('battles', '${eventId}', 'S1'),
-            enemies: buildPageUrl('enemies', '${eventId}', 'S1', 'B1', 'P1'),
+            stages: buildPageUrl('stages', '${ids.singleEventId}'),
+            battles: buildPageUrl('battles', '${ids.multiEventId}', '${ids.multiStageId}'),
+            enemiesSingle: buildPageUrl('enemies', '${ids.singleEventId}', '${ids.singleStageId}', '${ids.singleBattleId}', 'P1'),
+            enemiesMulti: buildPageUrl('enemies', '${ids.multiEventId}', '${ids.multiStageId}', '${ids.multiBattleId}', 'P1'),
+            enemiesDamage: buildPageUrl('enemies', '${ids.singleEventId}', '${ids.singleStageId}', '${ids.singleBattleId}', 'P1', { mode: 'damage' }),
+            dcManual: buildPageUrl('damage-calculator'),
             dc: buildPageUrl('damage-calculator', null, null, null, null, { mode: 'benchmarks' }),
-            parsed: parseQueryString('?event=${eventId}&stage=S%201&phase=P1&mode=manual'),
+            parsed: parseQueryString('?event=${ids.singleEventId}&stage=S%201&phase=P1&mode=manual'),
         })`, sandbox));
 
         assert(urls.home === '/', `home URL: ${urls.home}`);
-        assert(urls.events === 'events.html', `events URL: ${urls.events}`);
-        assert(urls.stages === `stages.html?event=${eventId}`, `stages URL: ${urls.stages}`);
-        assert(urls.battles === `battles.html?event=${eventId}&stage=S1`, `battles URL: ${urls.battles}`);
-        assert(urls.enemies === `enemies.html?event=${eventId}&stage=S1&battle=B1&phase=P1`, `enemies URL: ${urls.enemies}`);
-        assert(urls.dc === 'damage-calculator.html?mode=benchmarks', `DC URL: ${urls.dc}`);
-        assert(urls.parsed.event === eventId && urls.parsed.stage === 'S 1' && urls.parsed.phase === 'P1' && urls.parsed.mode === 'manual',
+        assert(urls.events === '/events/', `events URL: ${urls.events}`);
+        assert(urls.stages === `/events/${ids.singleEventId}/`, `stages URL: ${urls.stages}`);
+        assert(urls.battles === `/events/${ids.multiEventId}/${ids.multiStageId}/`, `battles URL: ${urls.battles}`);
+        assert(urls.enemiesSingle === `/events/${ids.singleEventId}/${ids.singleStageId}/?phase=P1`,
+            `single-battle enemies URL: ${urls.enemiesSingle}`);
+        assert(urls.enemiesMulti === `/events/${ids.multiEventId}/${ids.multiStageId}/${ids.multiBattleId}/?phase=P1`,
+            `multi-battle enemies URL: ${urls.enemiesMulti}`);
+        assert(urls.enemiesDamage === `/events/${ids.singleEventId}/${ids.singleStageId}/?phase=P1&mode=damage`,
+            `My Damage URL: ${urls.enemiesDamage}`);
+        assert(urls.dcManual === '/damage-calculator/', `manual DC URL: ${urls.dcManual}`);
+        assert(urls.dc === '/damage-calculator/benchmarks/', `DC URL: ${urls.dc}`);
+        assert(urls.parsed.event === ids.singleEventId && urls.parsed.stage === 'S 1' && urls.parsed.phase === 'P1' && urls.parsed.mode === 'manual',
             `query parsing: ${JSON.stringify(urls.parsed)}`);
+        Object.values(urls).forEach(value => {
+            if (typeof value === 'string') assert(!/\.html/.test(value), `URL must not contain .html: ${value}`);
+        });
 
-        const navigated = vm.runInContext(`navigateTo('stages', '${eventId}')`, sandbox);
-        assert(navigated === `stages.html?event=${eventId}`, `navigateTo return: ${navigated}`);
+        const navigated = vm.runInContext(`navigateTo('stages', '${ids.singleEventId}')`, sandbox);
+        assert(navigated === `/events/${ids.singleEventId}/`, `navigateTo return: ${navigated}`);
         assert(assigned[0] === navigated, `navigateTo must call location.assign, got ${JSON.stringify(assigned)}`);
 
         // Bootstrap: home landing page (two choices)
@@ -1019,9 +1045,9 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         assert(!findByClass(page, 'home-intro'), 'home landing paragraph text must be removed');
         const choices = findAllByClass(page, 'home-choice');
         assert(choices.length === 2
-            && choices[0].tagName === 'A' && choices[0].href === 'events.html'
-            && choices[1].tagName === 'A' && choices[1].href === 'damage-calculator.html',
-            `home choices must link to events.html and damage-calculator.html, got ${choices.map(c => c.href).join(', ')}`);
+            && choices[0].tagName === 'A' && choices[0].href === '/events/'
+            && choices[1].tagName === 'A' && choices[1].href === '/damage-calculator/',
+            `home choices must link to /events/ and /damage-calculator/, got ${choices.map(c => c.href).join(', ')}`);
 
         // Bootstrap: events page (image-only cards, no title overlay)
         vm.runInContext(`document.body.dataset.page = 'events';`, sandbox);
@@ -1032,8 +1058,9 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         const eventsGrid = (page.children || []).find(child => child.id === 'events-grid');
         assert(!!eventsGrid, 'events grid must be rendered');
         const firstEventCard = eventsGrid.children[0];
-        assert(firstEventCard && firstEventCard.tagName === 'A' && /^stages\.html\?event=/.test(String(firstEventCard.href)),
-            `event cards must be real anchors to stages.html, got ${firstEventCard && firstEventCard.tagName} ${firstEventCard && firstEventCard.href}`);
+        assert(firstEventCard && firstEventCard.tagName === 'A' && /^\/events\/[^/]+\/$/.test(String(firstEventCard.href)),
+            `event cards must be real anchors to clean event URLs, got ${firstEventCard && firstEventCard.tagName} ${firstEventCard && firstEventCard.href}`);
+        assert(!/\.html/.test(String(firstEventCard.href)), 'event cards must not use .html URLs');
         assert(!(firstEventCard.children || []).some(child => String(child.className || '').includes('card-tooltip')),
             'event card tooltip must be removed');
         const eventMeta = findByClass(firstEventCard, 'card-meta');
@@ -1043,7 +1070,7 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
             `event card must keep the stage/enemy count description, got ${eventMeta && textOf(eventMeta)}`);
         assert(String(breadcrumb.innerHTML).includes('href="/"'), `home breadcrumb link: ${breadcrumb.innerHTML}`);
 
-        // Bootstrap: stages page from body[data-page] + query string
+        // Bootstrap: stages page from legacy body[data-page] + query string
         vm.runInContext(`document.body.dataset.page = 'stages';`, sandbox);
         sandbox.location.search = `?event=${eventId}`;
         vm.runInContext('bootstrapPage()', sandbox);
@@ -1051,23 +1078,104 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         const stagesGrid = (page.children || []).find(child => child.id === 'stages-grid');
         assert(!!stagesGrid, 'stages grid must be rendered');
         const backLink = findByClass(page, 'back-button');
-        assert(!!backLink && backLink.tagName === 'A' && backLink.href === 'events.html',
-            `stages back button must be an anchor to events.html, got ${backLink && backLink.tagName} ${backLink && backLink.href}`);
+        assert(!!backLink && backLink.tagName === 'A' && backLink.href === '/events/',
+            `stages back button must be an anchor to /events/, got ${backLink && backLink.tagName} ${backLink && backLink.href}`);
         const firstStageCard = stagesGrid.children[0];
         assert(firstStageCard && firstStageCard.tagName === 'A'
-            && /^(battles\.html\?event=|enemies\.html\?event=)/.test(String(firstStageCard.href)),
-            `stage cards must be real anchors, got ${firstStageCard && firstStageCard.tagName} ${firstStageCard && firstStageCard.href}`);
-        assert(String(breadcrumb.innerHTML).includes('href="events.html"'), `events breadcrumb link: ${breadcrumb.innerHTML}`);
-        assert(!String(breadcrumb.innerHTML).includes(`href="stages.html?event=${eventId}"`),
+            && /^\/events\/[^/]+\/[^/]+\/$/.test(String(firstStageCard.href)),
+            `stage cards must be real anchors to clean stage URLs, got ${firstStageCard && firstStageCard.tagName} ${firstStageCard && firstStageCard.href}`);
+        assert(String(breadcrumb.innerHTML).includes('href="/events/"'), `events breadcrumb link: ${breadcrumb.innerHTML}`);
+        assert(!String(breadcrumb.innerHTML).includes(`href="/events/${eventId}/"`),
             `current event breadcrumb must not be clickable: ${breadcrumb.innerHTML}`);
         assert(/<span aria-current="page">[^<]+<\/span>/.test(String(breadcrumb.innerHTML)),
             `current page crumb must be plain text: ${breadcrumb.innerHTML}`);
         assert(vm.runInContext('NavigationState.currentPage', sandbox) === 'stages', 'NavigationState.currentPage must be stages');
         assert(vm.runInContext('NavigationState.currentEventId', sandbox) === eventId, 'NavigationState.currentEventId must come from the query string');
 
+        // Clean route parser
+        const parsedRoutes = JSON.parse(vm.runInContext(`JSON.stringify({
+            home: parseCleanRoute('/'),
+            index: parseCleanRoute('/index.html'),
+            events: parseCleanRoute('/events/'),
+            event: parseCleanRoute('/events/${ids.singleEventId}/'),
+            stage: parseCleanRoute('/events/${ids.singleEventId}/${ids.singleStageId}/'),
+            battle: parseCleanRoute('/events/${ids.multiEventId}/${ids.multiStageId}/${ids.multiBattleId}/'),
+            dcManual: parseCleanRoute('/damage-calculator/'),
+            dcBench: parseCleanRoute('/damage-calculator/benchmarks/'),
+            legacy: parseCleanRoute('/events.html'),
+            unknown: parseCleanRoute('/nope/'),
+        })`, sandbox));
+        assert(parsedRoutes.home.page === 'home' && parsedRoutes.index.page === 'home', 'root and /index.html must parse as home');
+        assert(parsedRoutes.events.page === 'events', 'events clean route');
+        assert(parsedRoutes.event.page === 'stages' && parsedRoutes.event.params.event === ids.singleEventId, 'event clean route');
+        assert(parsedRoutes.stage.page === 'battles' && parsedRoutes.stage.stageRoute === true
+            && parsedRoutes.stage.params.event === ids.singleEventId && parsedRoutes.stage.params.stage === ids.singleStageId,
+            'stage clean route');
+        assert(parsedRoutes.battle.page === 'enemies' && parsedRoutes.battle.params.battle === ids.multiBattleId,
+            'battle clean route');
+        assert(parsedRoutes.dcManual.page === 'damage-calculator' && parsedRoutes.dcManual.params.mode === 'manual', 'manual DC clean route');
+        assert(parsedRoutes.dcBench.page === 'damage-calculator' && parsedRoutes.dcBench.params.mode === 'benchmarks', 'benchmark DC clean route');
+        assert(parsedRoutes.legacy === null && parsedRoutes.unknown === null, 'legacy/unknown paths must not parse as clean routes');
+
+        // Clean route resolution: single-battle stage route resolves to the enemies view
+        sandbox.location = { pathname: `/events/${ids.singleEventId}/${ids.singleStageId}/`, search: '', href: '', assign: url => assigned.push(url) };
+        const singleStageRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(singleStageRoute.page === 'enemies' && singleStageRoute.params.event === ids.singleEventId
+            && singleStageRoute.params.stage === ids.singleStageId
+            && String(singleStageRoute.params.battle) === ids.singleBattleId,
+            `single-battle stage route must resolve to enemies, got ${JSON.stringify(singleStageRoute)}`);
+
+        // mode=damage on a clean stage URL is preserved for the My Damage view
+        sandbox.location = {
+            pathname: `/events/${ids.singleEventId}/${ids.singleStageId}/`,
+            search: '?phase=P1&mode=damage', href: '', assign: url => assigned.push(url),
+        };
+        const damageRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(damageRoute.page === 'enemies' && damageRoute.params.mode === 'damage',
+            `mode=damage must be preserved on clean routes, got ${JSON.stringify(damageRoute)}`);
+
+        // Explicit battle segment on a single-battle stage canonicalizes to the stage URL
+        sandbox.location = {
+            pathname: `/events/${ids.singleEventId}/${ids.singleStageId}/${ids.singleBattleId}/`,
+            search: '?phase=P1', href: '', assign: url => assigned.push(url),
+        };
+        const explicitSingleRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(explicitSingleRoute.page === 'enemies'
+            && explicitSingleRoute.canonicalUrl === `/events/${ids.singleEventId}/${ids.singleStageId}/?phase=P1`,
+            `single-battle explicit battle URL must canonicalize to stage URL, got ${JSON.stringify(explicitSingleRoute)}`);
+
+        // Multi-battle stage route stays on the battles view; explicit battle route opens enemies
+        sandbox.location = { pathname: `/events/${ids.multiEventId}/${ids.multiStageId}/`, search: '', href: '', assign: url => assigned.push(url) };
+        const multiStageRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(multiStageRoute.page === 'battles' && multiStageRoute.stageRoute === true,
+            `multi-battle stage route must stay battles, got ${JSON.stringify(multiStageRoute)}`);
+        sandbox.location = {
+            pathname: `/events/${ids.multiEventId}/${ids.multiStageId}/${ids.multiBattleId}/`,
+            search: '?phase=P1', href: '', assign: url => assigned.push(url),
+        };
+        const multiBattleRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(multiBattleRoute.page === 'enemies' && multiBattleRoute.params.battle === ids.multiBattleId
+            && multiBattleRoute.canonicalUrl === null,
+            `multi-battle battle route must stay enemies, got ${JSON.stringify(multiBattleRoute)}`);
+
+        // Legacy .html URLs still fall back to body[data-page] + query string
+        vm.runInContext(`document.body.dataset.page = 'damage-calculator';`, sandbox);
+        sandbox.location = { pathname: '/damage-calculator.html', search: '?mode=benchmarks', href: '', assign: url => assigned.push(url) };
+        const legacyRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(legacyRoute.clean === false && legacyRoute.page === 'damage-calculator' && legacyRoute.params.mode === 'benchmarks',
+            `legacy .html fallback must keep working, got ${JSON.stringify(legacyRoute)}`);
+
+        // Clean /events/ path takes precedence over body[data-page] and renders the events page
+        vm.runInContext(`document.body.dataset.page = 'home';`, sandbox);
+        sandbox.location = { pathname: '/events/', search: '', href: '', assign: url => assigned.push(url) };
+        vm.runInContext('bootstrapPage()', sandbox);
+        page = content.children[0];
+        assert(!!(page.children || []).find(child => child.id === 'events-grid'),
+            'clean /events/ must override body[data-page] and render the events grid');
+
         // Missing data → friendly fallback with a link back home
         vm.runInContext(`document.body.dataset.page = 'enemies';`, sandbox);
-        sandbox.location.search = '?event=does-not-exist&stage=nope&battle=nope';
+        sandbox.location = { pathname: '/enemies.html', search: '?event=does-not-exist&stage=nope&battle=nope', href: '', assign: url => assigned.push(url) };
         vm.runInContext('bootstrapPage()', sandbox);
         page = content.children[0];
         assert(!!findByClass(page, 'page-error'), 'invalid URL must render a page-error fallback');
@@ -1079,6 +1187,29 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         sandbox.history = originalHistory;
         vm.runInContext(`document.body.dataset.page = 'home';`, sandbox);
     }
+});
+
+check('damage mode: initial My Damage mode renders character inputs and exposes damage results', () => {
+    const root = makeEl('div');
+    root.id = 'initial-damage-mode-test';
+    documentStub.body.appendChild(root);
+    const state = JSON.parse(vm.runInContext(`
+        (() => {
+            const container = document.getElementById('initial-damage-mode-test');
+            const sections = createPhaseDamageCalculator(container, null, 'damage');
+            return JSON.stringify({
+                mode: AppConfig.getMode(),
+                charDisplay: sections.charInputsSection.style.display,
+                damageDisplay: sections.damageResultsSection.style.display,
+                damageActive: container.querySelector('.mode-damage').classList.contains('active'),
+                atkActive: container.querySelector('.mode-atk').classList.contains('active'),
+            });
+        })()
+    `, sandbox));
+    assert(state.mode === 'damage' && state.charDisplay === 'block' && state.damageDisplay === 'block'
+        && state.damageActive === true && state.atkActive === false,
+        `initial My Damage mode not applied: ${JSON.stringify(state)}`);
+    vm.runInContext(`AppConfig.setMode('atk');`, sandbox);
 });
 
 console.log(failures === 0 ? '\nALL DAMAGE PAGE TESTS PASSED' : `\n${failures} TEST(S) FAILED`);

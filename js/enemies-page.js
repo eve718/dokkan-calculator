@@ -30,6 +30,9 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
     if (!battle) return;
 
     const singleBattle = battles.length === 1;   // ← flag for single battle
+    const initialMode = navigationOptions && navigationOptions.mode === 'damage' ? 'damage' : 'atk';
+    const modeUrlOptions = () => (AppConfig.getMode() === 'damage' ? { mode: 'damage' } : null);
+    let activePhaseId = phaseId;
 
     // Clear the container first
     container.innerHTML = '';
@@ -57,7 +60,11 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
     // Create phase-level damage calculator (mode toggle + character inputs)
     // damageResultsSection is appended after enemyFormsContainer so the flow is:
     //   set character → fill enemy inputs → see damage results at bottom
-    const { damageResultsSection } = createPhaseDamageCalculator(container, (mode) => {});
+    const { damageResultsSection } = createPhaseDamageCalculator(container, (mode) => {
+        if (!activePhaseId && phaseId) activePhaseId = phaseId;
+        replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, activePhaseId,
+            mode === 'damage' ? { mode: 'damage' } : null));
+    }, initialMode);
 
     // Create phase selection tabs (single row layout)
     const enemyFormsContainer = document.createElement('div');
@@ -101,8 +108,9 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
                 tab.setAttribute('aria-selected', 'true');
 
                 // Keep the phase in the URL so reloads/shared links reopen it
+                activePhaseId = phase.id;
                 NavigationState.update({ currentPhaseId: phase.id });
-                replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, phase.id));
+                replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, phase.id, modeUrlOptions()));
                 
                 // Update content with smooth animation
                 const formsContainer = document.getElementById('enemy-forms-container');
@@ -144,6 +152,9 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
 
     if (battle.phases.length > 1) {
         container.appendChild(phaseTabsContainer);
+        // Deep-linked My Damage view starts with phase tabs hidden (they are
+        // only relevant to Enemy ATK mode).
+        if (initialMode === 'damage') phaseTabsContainer.style.display = 'none';
     }
     container.appendChild(enemyFormsContainer);
     container.appendChild(damageResultsSection);
@@ -151,8 +162,10 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
     // Display enemies for the first phase by default
     if (battle.phases.length > 0) {
         const initialPhase = battle.phases.find(phase => phase.id === phaseId) || battle.phases[0];
+        activePhaseId = initialPhase.id;
+        NavigationState.update({ currentPhaseId: initialPhase.id });
         displayEnemiesForPhase(enemyFormsContainer, initialPhase, battle.phases.length);
-        replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, initialPhase.id));
+        replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, initialPhase.id, modeUrlOptions()));
         if (phaseId && initialPhase.id !== battle.phases[0].id) {
             phaseTabsContainer.querySelectorAll('.phase-tab').forEach(tab => {
                 const active = tab.dataset.phaseId === initialPhase.id;
@@ -567,7 +580,7 @@ function createEnemyForm(container, enemy, phase) {
  * @param {Object} phase - Phase data object
  * @param {Function} onModeChange - Callback when mode changes
  */
-function createPhaseDamageCalculator(container, onModeChange) {
+function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk') {
     // Main container — flat section, no card chrome
     const damageCalcContainer = document.createElement('div');
     damageCalcContainer.className = 'phase-damage-calculator';
@@ -670,12 +683,15 @@ function createPhaseDamageCalculator(container, onModeChange) {
         atkBtn.setAttribute('aria-pressed', 'false');
     };
 
-    // Mode switching logic - START IN ATK MODE
-    AppConfig.setMode('atk');
-    charInputsSection.style.display = 'none';
-    atkInfoBanner.style.display = '';
-    dmgInfoBanner.style.display = 'none';
-    applyAtkStyle();
+    // Mode switching logic - initial mode comes from the URL (default ATK)
+    const startInDamage = initialMode === 'damage';
+    AppConfig.setMode(startInDamage ? 'damage' : 'atk');
+    charInputsSection.style.display = startInDamage ? 'block' : 'none';
+    damageResultsSection.style.display = startInDamage ? 'block' : 'none';
+    atkInfoBanner.style.display = startInDamage ? 'none' : '';
+    dmgInfoBanner.style.display = startInDamage ? '' : 'none';
+    if (startInDamage) applyDmgStyle();
+    else applyAtkStyle();
 
     atkBtn.addEventListener('click', () => {
         if (AppConfig.getMode() === 'atk') return;

@@ -402,6 +402,10 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
         damageCalculatorSession.mode = mode;
         if (typeof saveDamageCalculatorSession === 'function') saveDamageCalculatorSession();
         replaceCurrentUrl(buildPageUrl('damage-calculator', null, null, null, null, { mode }));
+        if (typeof NavigationState !== 'undefined' && NavigationState) {
+            NavigationState.currentDcMode = mode;
+        }
+        if (typeof updateBreadcrumb === 'function') updateBreadcrumb();
         Object.entries(modeButtons).forEach(([key, button]) => button.classList.toggle('active', key === mode));
         const manual = mode === 'manual';
         enemyPanel.style.display = manual ? '' : 'none';

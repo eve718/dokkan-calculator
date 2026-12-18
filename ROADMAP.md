@@ -231,7 +231,9 @@ Politica da implementare nello Step 3 (Fase 3):
 
 **File principali:** `js/navigation.js`, `js/app.js`, `js/benchmarks.js`, `js/enemies-page.js`, `js/damage-calculator-page.js`, HTML template.
 
-- [ ] Definire in `js/navigation.js` le route canoniche e aggiornare `buildPageUrl()`:
+**Stato:** implementazione client completata su `feat/seo-ssg-routing` e coperta da test (`npm test`); restano da verificare in deploy preview Netlify e con le directory generate le condizioni §4.1.A/§4.1.B.
+
+- [x] Definire in `js/navigation.js` le route canoniche e aggiornare `buildPageUrl()`:
   - `home` → `/`
   - `events` → `/events/`
   - `stages` (pagina evento) → `/events/<eventId>/`
@@ -241,10 +243,10 @@ Politica da implementare nello Step 3 (Fase 3):
     - multi-battle → `/events/<eventId>/<stageId>/<battleId>/`
   - `damage-calculator`: manual → `/damage-calculator/`; benchmarks → `/damage-calculator/benchmarks/`
   - Tutte le URL devono essere root-relative (niente `events.html`, niente path relativi).
-- [ ] Aggiungere helper dedicati per distinguere stage single/multi-battle e costruire URL con `?phase=<phaseId>` / `?mode=damage`.
-- [ ] Aggiornare breadcrumb e back button alle nuove URL (Home > Events > Event > Stage > Battle; Home > Damage Calculator > Boss Benchmarks).
-- [ ] Aggiornare card eventi/stage/battle, benchmark card e link home alle nuove URL.
-- [ ] In `js/app.js` implementare il parser del pathname:
+- [x] Aggiungere helper dedicati per distinguere stage single/multi-battle e costruire URL con `?phase=<phaseId>` / `?mode=damage`.
+- [x] Aggiornare breadcrumb e back button alle nuove URL (Home > Events > Event > Stage > Battle; Home > Damage Calculator > Boss Benchmarks).
+- [x] Aggiornare card eventi/stage/battle, benchmark card e link home alle nuove URL.
+- [x] In `js/app.js` implementare il parser del pathname:
   - `/` → home
   - `/events/` → events
   - `/events/<eventId>/` → stages
@@ -252,13 +254,13 @@ Politica da implementare nello Step 3 (Fase 3):
   - `/events/<eventId>/<stageId>/<battleId>/` → enemies
   - `/damage-calculator/` → damage-calculator, mode `manual`
   - `/damage-calculator/benchmarks/` → damage-calculator, mode `benchmarks`
-- [ ] Normalizzare trailing slash e `/index.html`; gestire URL non valide con pagina errore coerente.
+- [x] Normalizzare trailing slash e `/index.html`; gestire URL non valide con pagina errore coerente.
 - [ ] Generare sempre URL con trailing slash finale e verificare che `/events/1722` → 301 `/events/1722/` lato Netlify (vedi §4.1.A, `curl -I` in deploy preview).
 - [ ] Prima dello Step 2, verificare la collisione tra file legacy `.html` e nuove directory con `python -m http.server`, `npx http-server` e `netlify dev` (vedi §4.1.B); usare sempre URL con slash nei test locali.
-- [ ] Mantenere fallback legacy per URL `.html?...` durante la transizione (solo per accesso manuale; vedi §4).
-- [ ] Supportare `mode=damage` sulla pagina enemies/battle: non forzare `AppConfig.setMode('atk')` quando il parametro richiede My Damage.
-- [ ] Aggiornare `NavigationState` / `resolvePageContext` per derivare event/stage/battle/phase da path + query.
-- [ ] Aggiornare test:
+- [x] Mantenere fallback legacy per URL `.html?...` durante la transizione (solo per accesso manuale; vedi §4).
+- [x] Supportare `mode=damage` sulla pagina enemies/battle: non forzare `AppConfig.setMode('atk')` quando il parametro richiede My Damage.
+- [x] Aggiornare `NavigationState` / `resolvePageContext` per derivare event/stage/battle/phase da path + query.
+- [x] Aggiornare test:
   - `scripts/_test-pages.js`
   - `scripts/_test-damage-page.js`
   - `scripts/_test-scroll.js` (scroll key su pathname puliti)
