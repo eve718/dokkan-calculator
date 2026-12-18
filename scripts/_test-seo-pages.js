@@ -189,6 +189,41 @@ check('seo: generated pages have unique metadata, root-relative assets, JSON-LD 
     console.log(`      (${result.pages.length} pages: unique title/description/canonical, root-relative assets, JSON-LD, static #content)`);
 });
 
+check('seo: _redirects aliases single-battle 4-segment URLs to their canonical stage URL', () => {
+    assert(!!result.redirectsPath && fs.existsSync(result.redirectsPath), '_redirects must be generated');
+    const lines = fs.readFileSync(result.redirectsPath, 'utf8')
+        .split(/\r?\n/).map(line => line.trim())
+        .filter(line => line && !line.startsWith('#'));
+    const expected = [];
+    const multiBattleRoutes = [];
+    for (const event of sources.gameData.events) {
+        for (const stage of event.stages || []) {
+            const battles = getBattles(stage);
+            for (const battle of battles) {
+                const from = battleUrl(event.id, stage.id, battle.id);
+                const to = `${stageUrl(event.id, stage.id)} 301!`;
+                if (battles.length === 1) expected.push(`${from} ${to}`);
+                else multiBattleRoutes.push(from);
+            }
+        }
+    }
+    assert(lines.length === expected.length,
+        `_redirects alias count ${lines.length} vs expected ${expected.length}`);
+    assert(result.redirectsCount === expected.length,
+        `redirectsCount ${result.redirectsCount} vs expected ${expected.length}`);
+    for (const rule of expected) {
+        assert(lines.includes(rule), `_redirects missing single-battle alias: ${rule}`);
+    }
+    for (const route of multiBattleRoutes) {
+        assert(!lines.some(line => line.startsWith(route + ' ')),
+            `_redirects must not override multi-battle static page ${route}`);
+    }
+    for (const line of lines) {
+        assert(!line.includes('.html'), `_redirects line must not reference .html: ${line}`);
+        assert(line.endsWith(' 301!'), `_redirects alias must be forced 301: ${line}`);
+    }
+});
+
 check('seo: event/stage/battle/DC pages expose links, ATK values, DEF effects and correct data-page', () => {
     const model = result.model;
     const firstEvent = model.events[0];
