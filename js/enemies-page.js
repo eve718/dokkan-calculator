@@ -64,7 +64,13 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
         if (!activePhaseId && phaseId) activePhaseId = phaseId;
         replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, activePhaseId,
             mode === 'damage' ? { mode: 'damage' } : null));
-    }, initialMode);
+    }, initialMode, {
+        getShareUrl: () => buildPageUrl(
+            'enemies', eventId, stageId, battle.id,
+            activePhaseId || phaseId || (battle.phases[0] && battle.phases[0].id),
+            { mode: 'damage' }
+        ),
+    });
 
     // Create phase selection tabs (single row layout)
     const enemyFormsContainer = document.createElement('div');
@@ -580,7 +586,7 @@ function createEnemyForm(container, enemy, phase) {
  * @param {Object} phase - Phase data object
  * @param {Function} onModeChange - Callback when mode changes
  */
-function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk') {
+function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk', options = {}) {
     // Main container — flat section, no card chrome
     const damageCalcContainer = document.createElement('div');
     damageCalcContainer.className = 'phase-damage-calculator';
@@ -606,6 +612,27 @@ function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk
     modeContainer.appendChild(dmgBtn);
 
     damageCalcContainer.appendChild(modeContainer);
+
+    const shareBtn = document.createElement('button');
+    shareBtn.type = 'button';
+    shareBtn.className = 'btn btn-secondary phase-share-btn';
+    shareBtn.textContent = 'Share result';
+    shareBtn.title = 'Share this My Damage result';
+    shareBtn.setAttribute('aria-label', 'Share My Damage result');
+    shareBtn.addEventListener('click', () => {
+        const urlPath = options && typeof options.getShareUrl === 'function'
+            ? options.getShareUrl()
+            : ((typeof window !== 'undefined' && window.location)
+                ? `${window.location.pathname || '/'}${window.location.search || ''}`
+                : '/');
+        return shareOrCopyResult({
+            title: 'Dokkan Battle My Damage result',
+            text: 'Dokkan Battle My Damage result',
+            url: buildAbsoluteUrl(urlPath),
+        }, shareBtn);
+    });
+    shareBtn.style.display = initialMode === 'damage' ? '' : 'none';
+    damageCalcContainer.appendChild(shareBtn);
 
     // Mode explanation hints
     const atkInfoBanner = document.createElement('p');
@@ -700,6 +727,7 @@ function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk
         damageResultsSection.style.display = 'none';
         atkInfoBanner.style.display = '';
         dmgInfoBanner.style.display = 'none';
+        shareBtn.style.display = 'none';
         applyAtkStyle();
 
         const formsContainer = document.getElementById('enemy-forms-container') || document.querySelector('#enemy-forms-container');
@@ -727,6 +755,7 @@ function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk
         damageResultsSection.style.display = 'block';
         atkInfoBanner.style.display = 'none';
         dmgInfoBanner.style.display = '';
+        shareBtn.style.display = '';
         applyDmgStyle();
 
         const formsContainer = document.getElementById('enemy-forms-container');

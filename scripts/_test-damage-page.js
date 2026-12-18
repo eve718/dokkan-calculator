@@ -238,9 +238,19 @@ const fireWindowScroll = () => {
 };
 
 let failures = 0;
+const pendingChecks = [];
 function check(name, fn) {
     try {
-        fn();
+        const result = fn();
+        if (result && typeof result.then === 'function') {
+            pendingChecks.push(result.then(() => {
+                console.log(`PASS  ${name}`);
+            }).catch(err => {
+                failures++;
+                console.log(`FAIL  ${name}\n      ${err.message}`);
+            }));
+            return;
+        }
         console.log(`PASS  ${name}`);
     } catch (err) {
         failures++;
@@ -248,6 +258,20 @@ function check(name, fn) {
     }
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
+
+let shareCheckQueue = Promise.resolve();
+function queueShareCheck(name, fn) {
+    shareCheckQueue = shareCheckQueue.then(async () => {
+        try {
+            await fn();
+            console.log(`PASS  ${name}`);
+        } catch (err) {
+            failures++;
+            console.log(`FAIL  ${name}\n      ${err.message}`);
+        }
+    });
+    pendingChecks.push(shareCheckQueue);
+}
 
 let pageRoot = null;
 let jumpButton = null;
@@ -1244,6 +1268,403 @@ check('damage mode: initial My Damage mode renders character inputs and exposes 
     vm.runInContext(`AppConfig.setMode('atk');`, sandbox);
 });
 
-console.log(failures === 0 ? '\nALL DAMAGE PAGE TESTS PASSED' : `\n${failures} TEST(S) FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+let dcStateRootSeq = 0;
+
+function resetDcStateEnvironment(search = '', pathname = '/damage-calculator/') {
+    sessionStorageMap.clear();
+    vm.runInContext(`
+        damageCalculatorSession.mode = 'manual';
+        damageCalculatorSession.benchmarkSection = null;
+        damageCalculatorSession.benchmarkInputs = {};
+        damageCalculatorSession.benchmarkDefeated = {};
+        AppConfig.clearLiveTimers();
+    `, sandbox);
+    const replaced = [];
+    const initialHistoryState = { dokkanScrollEntry: true, marker: 'dc-state' };
+    sandbox.location = { pathname, search, origin: 'https://dokkan.test' };
+    sandbox.history = {
+        state: initialHistoryState,
+        replaceState(state, title, url) {
+            this.state = state;
+            replaced.push({ state, title, url });
+        },
+    };
+    return { replaced, initialHistoryState };
+}
+
+function renderDcStatePage(initialMode = 'manual') {
+    const id = `dc-state-root-${++dcStateRootSeq}`;
+    const root = makeEl('div');
+    root.id = id;
+    documentStub.body.appendChild(root);
+    vm.runInContext(`showDamageCalculatorPage(document.getElementById('${id}'), ${JSON.stringify(initialMode)});`, sandbox);
+    return root;
+}
+
+check('dc state: codec encodes only non-default valid fields and sanitizes/clamps input', () => {
+    const data = JSON.parse(vm.runInContext(`JSON.stringify({
+        defaults: encodeState({}),
+        encoded: encodeState({
+            enemy_atk: 1500000,
+            def_lower: 30,
+            def_ignore: 0,
+            crit: true,
+            char_type: 'phy',
+            char_class: 'extreme',
+            char_defense: 45000,
+            char_damage_reduction: 20,
+            char_type_boost: 10,
+            char_stacked_def: 15,
+            char_passive_guard: true,
+        }),
+        decoded: decodeState('?v=1&enemy_atk=1500000&def_lower=150&def_ignore=-20&crit=1&char_type=phy&char_class=extreme&char_defense=45000&char_damage_reduction=999&char_type_boost=99&char_stacked_def=-5&char_passive_guard=1'),
+        invalid: decodeState('?char_type=WAT&char_class=wat&enemy_atk=abc&crit=0&char_passive_guard=maybe'),
+        versionOnly: encodeState(decodeState('?v=1')),
+        hasState: hasStateParams('?enemy_atk=5'),
+        hasVersion: hasStateParams('?v=1'),
+        noState: hasStateParams('?section=top'),
+    })`, sandbox));
+    assert(data.defaults === '', `defaults must encode to empty query, got "${data.defaults}"`);
+    assert(data.encoded === '?v=1&enemy_atk=1500000&def_lower=30&crit=1&char_type=PHY&char_class=Extreme&char_defense=45000&char_damage_reduction=20&char_type_boost=10&char_stacked_def=15&char_passive_guard=1',
+        `encoded query mismatch: ${data.encoded}`);
+    assert(data.decoded.def_lower === 100 && data.decoded.def_ignore === 0
+        && data.decoded.char_damage_reduction === 100 && data.decoded.char_type_boost === 50
+        && data.decoded.char_stacked_def === 0,
+        `decoded clamps mismatch: ${JSON.stringify(data.decoded)}`);
+    assert(data.decoded.char_type === 'PHY' && data.decoded.char_class === 'Extreme'
+        && data.decoded.crit === true && data.decoded.char_passive_guard === true,
+        `decoded enums/booleans mismatch: ${JSON.stringify(data.decoded)}`);
+    assert(data.invalid.char_type === 'STR' && data.invalid.char_class === 'Super'
+        && data.invalid.enemy_atk === 0 && data.invalid.crit === false
+        && data.invalid.char_passive_guard === false,
+        `invalid values must fall back to defaults: ${JSON.stringify(data.invalid)}`);
+    assert(data.versionOnly === '', 'v=1 alone must normalize to defaults/empty query');
+    assert(data.hasState === true && data.hasVersion === true && data.noState === false,
+        `hasStateParams mismatch: ${JSON.stringify(data)}`);
+});
+
+check('dc state: shared query overrides old session, saves snapshot and normalizes URL preserving history.state', () => {
+    const { replaced, initialHistoryState } = resetDcStateEnvironment(
+        '?v=1&enemy_atk=1500000&def_lower=25&crit=1&char_type=TEQ&char_class=Extreme&char_defense=45000&char_passive_guard=1'
+    );
+    sessionStorageMap.set('dcEnemy_enemy_atk', '999');
+    sessionStorageMap.set('dcEnemy_enemy_crit', '__false__');
+    sessionStorageMap.set('charInput_char_type', 'AGL');
+    sessionStorageMap.set('charInput_char_class', 'Super');
+    sessionStorageMap.set('charInput_char_defense', '11111');
+    sessionStorageMap.set('charInput_char_damage_reduction', '77');
+    sessionStorageMap.set('charInput_char_stacked_def', '88');
+
+    const root = renderDcStatePage();
+    assert(replaced.length === 1, `expected one URL normalization, got ${JSON.stringify(replaced)}`);
+    assert(replaced[0].url === '/damage-calculator/?v=1&enemy_atk=1500000&def_lower=25&crit=1&char_type=TEQ&char_class=Extreme&char_defense=45000&char_passive_guard=1',
+        `normalized URL mismatch: ${replaced[0].url}`);
+    assert(replaced[0].state && replaced[0].state.marker === initialHistoryState.marker
+        && replaced[0].state.dokkanScrollEntry === true,
+        `history.state must be preserved: ${JSON.stringify(replaced[0].state)}`);
+
+    assert(sessionStorageMap.get('dcEnemy_enemy_atk') === '1500000', 'query state must be saved in sessionStorage');
+    assert(sessionStorageMap.get('dcEnemy_enemy_def_lower') === '25', 'def_lower must be saved');
+    assert(sessionStorageMap.get('dcEnemy_enemy_crit') === '__true__', 'crit must be saved');
+    assert(sessionStorageMap.get('charInput_char_type') === 'TEQ', 'char_type must be saved');
+    assert(sessionStorageMap.get('charInput_char_class') === 'Extreme', 'char_class must be saved');
+    assert(sessionStorageMap.get('charInput_char_defense') === '45000', 'char_defense must be saved');
+    assert(sessionStorageMap.get('charInput_char_damage_reduction') === '0',
+        `omitted query fields must reset to defaults, got ${sessionStorageMap.get('charInput_char_damage_reduction')}`);
+    assert(sessionStorageMap.get('charInput_char_stacked_def') === '0',
+        `omitted query fields must not inherit old session, got ${sessionStorageMap.get('charInput_char_stacked_def')}`);
+    assert(sessionStorageMap.get('charInput_char_passive_guard') === '__true__', 'passive guard must be saved');
+
+    assert(root.querySelector('#dc_enemy_atk').value === '1,500,000', 'ATK input must reflect query state');
+    assert(root.querySelector('#dc_enemy_crit').checked === true, 'crit input must reflect query state');
+    assert(root.querySelector('#dc_enemy_def_lower').value === '25', 'DEF lowering input must reflect query state');
+    assert(root.querySelector('#char_type').value === 'TEQ', 'character type must reflect query state');
+    assert(root.querySelector('#char_class').value === 'Extreme', 'character class must reflect query state');
+    assert(root.querySelector('#char_defense').value === '45,000', 'character DEF must reflect query state');
+    assert(root.querySelector('#char_damage_reduction').value === '', 'default character DR must be empty/default');
+    assert(root.querySelector('#char_passive_guard').checked === true, 'passive guard must reflect query state');
+});
+
+check('dc state: no state params restores sessionStorage without altering the URL', () => {
+    const { replaced } = resetDcStateEnvironment('');
+    sessionStorageMap.set('dcEnemy_enemy_atk', '777000');
+    sessionStorageMap.set('dcEnemy_enemy_def_lower', '40');
+    sessionStorageMap.set('dcEnemy_enemy_def_ignore', '15');
+    sessionStorageMap.set('dcEnemy_enemy_crit', '__true__');
+    sessionStorageMap.set('charInput_char_type', 'INT');
+    sessionStorageMap.set('charInput_char_class', 'Extreme');
+    sessionStorageMap.set('charInput_char_defense', '32000');
+    sessionStorageMap.set('charInput_char_damage_reduction', '10');
+    sessionStorageMap.set('charInput_char_type_def_boost', '5');
+    sessionStorageMap.set('charInput_char_stacked_def', '20');
+    sessionStorageMap.set('charInput_char_passive_guard', '__true__');
+
+    const root = renderDcStatePage();
+    assert(replaced.length === 0, `restoring without query must not alter URL, got ${JSON.stringify(replaced)}`);
+    assert(root.querySelector('#dc_enemy_atk').value === '777,000', 'session ATK not restored');
+    assert(root.querySelector('#dc_enemy_def_lower').value === '40', 'session def_lower not restored');
+    assert(root.querySelector('#dc_enemy_def_ignore').value === '15', 'session def_ignore not restored');
+    assert(root.querySelector('#dc_enemy_crit').checked === true, 'session crit not restored');
+    assert(root.querySelector('#char_type').value === 'INT', 'session char_type not restored');
+    assert(root.querySelector('#char_class').value === 'Extreme', 'session char_class not restored');
+    assert(root.querySelector('#char_defense').value === '32,000', 'session char_defense not restored');
+    assert(root.querySelector('#char_damage_reduction').value === '10', 'session char_dr not restored');
+    assert(root.querySelector('#char_type_def_boost').value === '5', 'session type boost not restored');
+    assert(root.querySelector('#char_stacked_def').value === '20', 'session stacked DEF not restored');
+    assert(root.querySelector('#char_passive_guard').checked === true, 'session passive guard not restored');
+});
+
+check('dc state: live edits persist immediately and debounce URL replaceState', () => {
+    const { replaced } = resetDcStateEnvironment('');
+    const root = renderDcStatePage();
+    const originalSetTimeout = sandbox.setTimeout;
+    const originalClearTimeout = sandbox.clearTimeout;
+    const timers = [];
+    sandbox.setTimeout = (fn, delay) => {
+        timers.push({ fn, delay });
+        return timers.length;
+    };
+    sandbox.clearTimeout = () => {};
+    try {
+        const atkInput = root.querySelector('#dc_enemy_atk');
+        atkInput.value = '2500000';
+        atkInput.dispatchEvent(new EventCtor('input'));
+        assert(atkInput.value === '2,500,000', `thousands formatting changed: ${atkInput.value}`);
+        assert(sessionStorageMap.get('dcEnemy_enemy_atk') === '2500000',
+            `live edit must persist immediately, got ${sessionStorageMap.get('dcEnemy_enemy_atk')}`);
+        assert(replaced.length === 0, 'URL update must be debounced');
+        assert(timers.length >= 1, 'debounced URL timer was not scheduled');
+        const delay = timers[timers.length - 1].delay;
+        assert(delay >= 250 && delay <= 300, `debounce delay must be 250-300ms, got ${delay}`);
+        timers[timers.length - 1].fn();
+        assert(replaced.length === 1, `expected one URL update after debounce, got ${replaced.length}`);
+        assert(replaced[0].url === '/damage-calculator/?v=1&enemy_atk=2500000',
+            `debounced URL mismatch: ${replaced[0].url}`);
+
+        const charType = root.querySelector('#char_type');
+        charType.value = 'PHY';
+        charType.dispatchEvent(new EventCtor('change'));
+        assert(sessionStorageMap.get('charInput_char_type') === 'PHY', 'character edit must persist immediately');
+        assert(replaced.length === 1, 'second edit must wait for debounce');
+        const pending = timers[timers.length - 1];
+        pending.fn();
+        assert(replaced.length === 2, `expected second URL update, got ${replaced.length}`);
+        assert(replaced[1].url === '/damage-calculator/?v=1&enemy_atk=2500000&char_type=PHY',
+            `second debounced URL mismatch: ${replaced[1].url}`);
+    } finally {
+        sandbox.setTimeout = originalSetTimeout;
+        sandbox.clearTimeout = originalClearTimeout;
+        vm.runInContext('AppConfig.clearLiveTimers();', sandbox);
+    }
+});
+
+check('dc state: Reset restores defaults, updates sessionStorage and clears query to base path', () => {
+    const { replaced, initialHistoryState } = resetDcStateEnvironment(
+        '?v=1&enemy_atk=1500000&def_lower=25&crit=1&char_type=TEQ&char_class=Extreme&char_defense=45000&char_damage_reduction=30&char_type_boost=10&char_stacked_def=15&char_passive_guard=1'
+    );
+    const root = renderDcStatePage();
+    const resetBtn = findByClass(root, 'dc-reset-btn');
+    assert(!!resetBtn && resetBtn.textContent === 'Reset', 'Reset button missing');
+    assert(replaced.length === 1, 'initial query normalization expected before reset');
+    resetBtn.dispatchEvent(new EventCtor('click'));
+
+    const last = replaced[replaced.length - 1];
+    assert(last.url === '/damage-calculator/', `Reset must clear query to base path, got ${last.url}`);
+    assert(last.state && last.state.marker === initialHistoryState.marker && last.state.dokkanScrollEntry === true,
+        `Reset must preserve history.state, got ${JSON.stringify(last.state)}`);
+
+    assert(sessionStorageMap.get('dcEnemy_enemy_atk') === '0', 'Reset ATK storage');
+    assert(sessionStorageMap.get('dcEnemy_enemy_def_lower') === '0', 'Reset def_lower storage');
+    assert(sessionStorageMap.get('dcEnemy_enemy_def_ignore') === '0', 'Reset def_ignore storage');
+    assert(sessionStorageMap.get('dcEnemy_enemy_crit') === '__false__', 'Reset crit storage');
+    assert(sessionStorageMap.get('charInput_char_type') === 'STR', 'Reset char_type storage');
+    assert(sessionStorageMap.get('charInput_char_class') === 'Super', 'Reset char_class storage');
+    assert(sessionStorageMap.get('charInput_char_defense') === '0', 'Reset char_defense storage');
+    assert(sessionStorageMap.get('charInput_char_damage_reduction') === '0', 'Reset char_dr storage');
+    assert(sessionStorageMap.get('charInput_char_type_def_boost') === '0', 'Reset type boost storage');
+    assert(sessionStorageMap.get('charInput_char_stacked_def') === '0', 'Reset stacked DEF storage');
+    assert(sessionStorageMap.get('charInput_char_passive_guard') === '__false__', 'Reset passive guard storage');
+
+    assert(root.querySelector('#dc_enemy_atk').value === '', 'Reset ATK input');
+    assert(root.querySelector('#dc_enemy_def_lower').value === '', 'Reset def_lower input');
+    assert(root.querySelector('#dc_enemy_crit').checked === false, 'Reset crit input');
+    assert(root.querySelector('#char_type').value === 'STR', 'Reset char_type input');
+    assert(root.querySelector('#char_class').value === 'Super', 'Reset char_class input');
+    assert(root.querySelector('#char_defense').value === '', 'Reset char_defense input');
+    assert(root.querySelector('#char_damage_reduction').value === '', 'Reset char_damage_reduction input');
+    assert(root.querySelector('#char_type_def_boost').value === '', 'Reset char_type_def_boost input');
+    assert(root.querySelector('#char_stacked_def').value === '', 'Reset char_stacked_def input');
+    assert(root.querySelector('#char_passive_guard').checked === false, 'Reset passive guard input');
+});
+
+check('dc state: benchmarks support section/boss query params and replaceState on tab changes', () => {
+    const topPhaseId = vm.runInContext('String(getHighestDamageBosses()[0].phase.id)', sandbox);
+    const { replaced, initialHistoryState } = resetDcStateEnvironment(
+        `?section=top&boss=${topPhaseId}`,
+        '/damage-calculator/benchmarks/'
+    );
+    const root = renderDcStatePage('benchmarks');
+    assert(replaced.length === 0, 'initial benchmark URL should not be rewritten');
+    assert(vm.runInContext('damageCalculatorSession.benchmarkSection', sandbox) === 'top',
+        'section query must be applied to benchmark session');
+
+    const tabs = childrenByClass(findByClass(root, 'dc-subtabs'), 'dc-subtab');
+    assert(tabs.length === 2 && tabs[1].classList.contains('active'),
+        'section=top must activate the Highest Damage Bosses tab');
+    const cards = findByClass(root, 'dc-recent-grid').children;
+    const target = cards.find(card => card.classList.contains('dc-boss-target'));
+    assert(!!target && String(target.dataset.phaseId) === topPhaseId,
+        `boss query must mark the matching card, got ${target && target.dataset.phaseId}`);
+    assert(!findByClass(root, 'dc-reset-btn')
+        || findByClass(root, 'dc-reset-btn').style.display === 'none',
+        'Reset button should be hidden in benchmarks mode');
+
+    tabs[0].dispatchEvent(new EventCtor('click'));
+    assert(replaced.length === 1, `tab change must replaceState once, got ${replaced.length}`);
+    assert(replaced[0].url === '/damage-calculator/benchmarks/?section=recent',
+        `recent tab URL mismatch: ${replaced[0].url}`);
+    assert(replaced[0].state && replaced[0].state.marker === initialHistoryState.marker,
+        'tab change must preserve history.state');
+    assert(tabs[0].classList.contains('active'), 'recent tab must become active');
+    const recentCards = findByClass(root, 'dc-recent-grid').children;
+    assert(recentCards.length > 0 && recentCards.every(card => !card.classList.contains('dc-boss-target')),
+        'changing tab must clear the boss target');
+
+    tabs[1].dispatchEvent(new EventCtor('click'));
+    assert(replaced.length === 2, `second tab change must replaceState again, got ${replaced.length}`);
+    assert(replaced[1].url === '/damage-calculator/benchmarks/?section=top',
+        `top tab URL mismatch: ${replaced[1].url}`);
+
+    const modeButtons = childrenByClass(findByClass(root, 'dc-mode-bar'), 'dc-mode-choice');
+    modeButtons[0].dispatchEvent(new EventCtor('click'));
+    assert(replaced[replaced.length - 1].url === '/damage-calculator/',
+        `switching back to manual must use a clean URL, got ${replaced[replaced.length - 1].url}`);
+});
+
+queueShareCheck('share: Damage Calculator shares immediate latest state via Web Share API', async () => {
+    const { replaced } = resetDcStateEnvironment('');
+    const root = renderDcStatePage();
+    const originalNavigator = sandbox.navigator;
+    const shared = [];
+    sandbox.navigator = {
+        share: async payload => { shared.push(payload); },
+        clipboard: { writeText: async () => { throw new Error('clipboard must not be used when share succeeds'); } },
+    };
+    try {
+        const atkInput = root.querySelector('#dc_enemy_atk');
+        atkInput.value = '2500000';
+        atkInput.dispatchEvent(new EventCtor('input'));
+        const shareBtn = findByClass(root, 'dc-share-btn');
+        assert(!!shareBtn && shareBtn.textContent === 'Share result', 'Share result button missing');
+        shareBtn.dispatchEvent(new EventCtor('click'));
+        await new Promise(resolve => setImmediate(resolve));
+
+        assert(shared.length === 1, `navigator.share must be called once, got ${shared.length}`);
+        assert(shared[0].url === 'https://dokkan.test/damage-calculator/?v=1&enemy_atk=2500000',
+            `shared URL mismatch: ${shared[0].url}`);
+        assert(Boolean(shared[0].title) && Boolean(shared[0].text), 'share payload must include title and text');
+        assert(shareBtn.textContent === 'Shared!', `share feedback mismatch: ${shareBtn.textContent}`);
+        assert(replaced[replaced.length - 1].url === '/damage-calculator/?v=1&enemy_atk=2500000',
+            'Share must sync the current URL immediately without waiting for the debounce');
+    } finally {
+        sandbox.navigator = originalNavigator;
+    }
+});
+
+queueShareCheck('share: Damage Calculator falls back to clipboard with Copied! feedback', async () => {
+    const { replaced } = resetDcStateEnvironment('');
+    const root = renderDcStatePage();
+    const originalNavigator = sandbox.navigator;
+    const copied = [];
+    sandbox.navigator = {
+        share: async () => {
+            const error = new Error('share unavailable');
+            error.name = 'NotAllowedError';
+            throw error;
+        },
+        clipboard: { writeText: async url => { copied.push(url); } },
+    };
+    try {
+        const atkInput = root.querySelector('#dc_enemy_atk');
+        atkInput.value = '1250000';
+        atkInput.dispatchEvent(new EventCtor('input'));
+        const shareBtn = findByClass(root, 'dc-share-btn');
+        shareBtn.dispatchEvent(new EventCtor('click'));
+        await new Promise(resolve => setImmediate(resolve));
+        await new Promise(resolve => setImmediate(resolve));
+
+        assert(copied.length === 1 && copied[0] === 'https://dokkan.test/damage-calculator/?v=1&enemy_atk=1250000',
+            `clipboard URL mismatch: ${JSON.stringify(copied)}`);
+        assert(shareBtn.textContent === 'Copied!', `clipboard feedback mismatch: ${shareBtn.textContent}`);
+        assert(replaced[replaced.length - 1].url === '/damage-calculator/?v=1&enemy_atk=1250000',
+            'fallback share must still sync the latest state URL immediately');
+    } finally {
+        sandbox.navigator = originalNavigator;
+    }
+});
+
+queueShareCheck('share: enemies My Damage shares clean phase URL with phase and mode=damage', async () => {
+    resetDcStateEnvironment('');
+    const ids = JSON.parse(vm.runInContext(`JSON.stringify((() => {
+        const event = gameData.events[0];
+        const stage = event.stages[0];
+        const battles = Array.isArray(stage.battles) && stage.battles.length
+            ? stage.battles
+            : [{ id: stage.id, phases: stage.phases || [] }];
+        const battle = battles[0];
+        const phase = battle.phases[0];
+        return {
+            eventId: String(event.id),
+            stageId: String(stage.id),
+            battleId: String(battle.id),
+            phaseId: String(phase.id),
+        };
+    })())`, sandbox));
+    const rootId = `enemy-share-root-${++dcStateRootSeq}`;
+    const root = makeEl('div');
+    root.id = rootId;
+    documentStub.body.appendChild(root);
+    const originalNavigator = sandbox.navigator;
+    const shared = [];
+    sandbox.navigator = {
+        share: async payload => { shared.push(payload); },
+        clipboard: { writeText: async () => {} },
+    };
+    try {
+        vm.runInContext(
+            `showEnemiesPage(document.getElementById('${rootId}'), '${ids.eventId}', '${ids.stageId}', '${ids.battleId}', '${ids.phaseId}', { mode: 'damage' })`,
+            sandbox
+        );
+        const shareBtn = findByClass(root, 'phase-share-btn');
+        assert(!!shareBtn && shareBtn.style.display !== 'none', 'My Damage Share result button missing or hidden');
+        const atkBtn = findByClass(root, 'mode-atk');
+        const dmgBtn = findByClass(root, 'mode-damage');
+        assert(!!atkBtn && !!dmgBtn, 'phase mode buttons missing');
+        atkBtn.dispatchEvent(new EventCtor('click'));
+        assert(shareBtn.style.display === 'none', 'Share result must hide in Enemy ATK mode');
+        dmgBtn.dispatchEvent(new EventCtor('click'));
+        assert(shareBtn.style.display !== 'none', 'Share result must show in My Damage mode');
+
+        shareBtn.dispatchEvent(new EventCtor('click'));
+        await new Promise(resolve => setImmediate(resolve));
+        const expectedPath = vm.runInContext(
+            `buildPageUrl('enemies', '${ids.eventId}', '${ids.stageId}', '${ids.battleId}', '${ids.phaseId}', { mode: 'damage' })`,
+            sandbox
+        );
+        assert(shared.length === 1, `navigator.share must be called once, got ${shared.length}`);
+        assert(shared[0].url === `https://dokkan.test${expectedPath}`,
+            `enemy share URL mismatch: ${shared[0].url} (expected ${expectedPath})`);
+        assert(!shared[0].url.includes('.html'), 'enemy share URL must not contain .html');
+        assert(shared[0].url.includes(`?phase=${ids.phaseId}&mode=damage`),
+            `enemy share URL must include phase and mode=damage: ${shared[0].url}`);
+        assert(shareBtn.textContent === 'Shared!', `enemy share feedback mismatch: ${shareBtn.textContent}`);
+    } finally {
+        sandbox.navigator = originalNavigator;
+    }
+});
+
+Promise.all(pendingChecks).then(() => {
+    console.log(failures === 0 ? '\nALL DAMAGE PAGE TESTS PASSED' : `\n${failures} TEST(S) FAILED`);
+    process.exit(failures === 0 ? 0 : 1);
+});
 

@@ -321,12 +321,14 @@ Politica da implementare nello Step 3 (Fase 3):
 
 **File principali:** `js/damage-calculator-page.js`, `js/app.js`, `js/navigation.js`, `js/character-panel.js`, `js/calculator.js`, `js/enemies-page.js`, `js/utilities.js`.
 
-- [ ] Portare le modalità DC su route separate:
+**Stato:** Fase 3 completata: codec `encodeState`/`decodeState`, priorità query vs `sessionStorage`, aggiornamento live con debounce, Reset, `?section=recent|top&boss=<phaseId>`, deep link My Damage e pulsante **Share result** (Web Share API + fallback clipboard) implementati e testati. Card immagine/OG dinamica restano opzionali e rimandate.
+
+- [x] Portare le modalità DC su route separate:
   - `/damage-calculator/` (manual)
   - `/damage-calculator/benchmarks/` (benchmarks)
   - aggiornare `activateMode` a `replaceState` sul nuovo path.
-- [ ] Gestire `?section=recent|top` per le sotto-sezioni benchmark, canonical senza query.
-- [ ] Implementare codec stato manuale DC seguendo la policy completa §4.1.C:
+- [x] Gestire `?section=recent|top` (e opzionale `&boss=<phaseId>`) per le sotto-sezioni benchmark, canonical senza query.
+- [x] Implementare codec stato manuale DC seguendo la policy completa §4.1.C:
   - encode/decode parametri della tabella §3.2;
   - versione `v=1`;
   - soli valori non-default;
@@ -334,14 +336,15 @@ Politica da implementare nello Step 3 (Fase 3):
   - URL con stato → precedenza query, base default per i campi omessi (non ereditare vecchi valori di sessione), salvataggio in `sessionStorage`;
   - URL senza stato → ripristino da `sessionStorage`, senza cancellarlo navigando via;
   - normalizzazione con `replaceState` (mantenere query valida non-default, preservare `history.state`), debounce durante l’input, reset ai default rimuove i parametri.
-- [ ] Deep link My Damage: `?phase=<phaseId>&mode=damage` su stage/battle; all’apertura attivare la modalità My Damage senza resettare a Enemy ATK.
-- [ ] Aggiungere pulsante **Share result** (Damage Calculator manuale + pagina nemici/My Damage):
+- [x] Deep link My Damage: `?phase=<phaseId>&mode=damage` su stage/battle; all’apertura attivare la modalità My Damage senza resettare a Enemy ATK.
+- [x] Aggiungere pulsante **Share result** (Damage Calculator manuale/benchmark + pagina nemici/My Damage):
   - `navigator.share({ title, text, url })` se disponibile;
-  - fallback copia link/risultato con feedback;
-  - URL corrente già completo di stato;
+  - fallback copia link/risultato con feedback (`Copied!` temporaneo);
+  - URL assoluto già completo di stato, sincronizzato subito senza attendere il debounce;
+  - pagina nemici: URL pulito con `?phase=<phaseId>&mode=damage` (parametri personaggio non inclusi in questa fase);
   - nessun URL con stato in canonical/sitemap.
 - [ ] Opzionale (dopo base stabile): card immagine risultato con `<canvas>` (download/Web Share files) o OG image dinamica Netlify Function.
-- [ ] Aggiornare/aggiungere test:
+- [x] Aggiornare/aggiungere test:
   - round-trip encode/decode stato DC;
   - valori invalidi ignorati;
   - query completa/parziale → default per campi omessi, salvataggio in sessione;
@@ -349,7 +352,8 @@ Politica da implementare nello Step 3 (Fase 3):
   - reset ai default → query rimossa;
   - route `/damage-calculator/` vs `/damage-calculator/benchmarks/`;
   - deep link `mode=damage`;
-  - share URL non altera canonical.
+  - `?section=recent|top&boss=<phaseId>` e replaceState al cambio tab.
+- [x] Test share URL: non altera canonical (verificato anche da `_test-seo-pages` sulle pagine generate).
 
 **Acceptance criteria Fase 3**
 - Un link `/damage-calculator/?v=1&...` ricarica esattamente gli stessi input e risultati.
