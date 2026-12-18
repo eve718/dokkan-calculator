@@ -18,12 +18,13 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const registry = new Map();          // id -> element
 const sessionStorageMap = new Map();
 const winListeners = {};             // window-level listeners (scroll)
-function EventCtor(type) {
+function EventCtor(type, options) {
     this.type = type;
-    this.bubbles = false;
+    this.bubbles = !!(options && options.bubbles);
     this.defaultPrevented = false;
+    this._propagationStopped = false;
     this.preventDefault = () => { this.defaultPrevented = true; };
-    this.stopPropagation = () => {};
+    this.stopPropagation = () => { this._propagationStopped = true; };
 }
 
 function queryIn(rootEl, sel) {
@@ -108,9 +109,20 @@ function makeEl(tag) {
         },
         addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
         dispatchEvent(evt) {
-            if (evt) evt.target = this;
+            if (evt && evt.target == null) evt.target = this;
             (listeners[evt && evt.type] || []).forEach(fn => fn.call(this, evt));
+            if (evt && evt.bubbles && !evt._propagationStopped && this.parentElement) {
+                this.parentElement.dispatchEvent(evt);
+            }
             return true;
+        },
+        click() {
+            if (this.type === 'checkbox') this.checked = !this.checked;
+            this.dispatchEvent(new EventCtor('click'));
+            if (this.type === 'checkbox') {
+                this.dispatchEvent(new EventCtor('input'));
+                this.dispatchEvent(new EventCtor('change'));
+            }
         },
         setAttribute() {}, getAttribute: () => null, closest: () => null,
         remove() {}, focus() {}, scrollIntoView() {},
@@ -269,6 +281,8 @@ check('setup: render the Damage Calculator page', () => {
     // the page scroll, so bottom <= 0 means "the panel has been scrolled past".
     charPanelEl = findByClass(pageRoot, 'char-inputs-grid').parentElement;
     assert(!!charPanelEl, 'character panel missing');
+    assert(String(charPanelEl.className || '').split(/\s+/).includes('character-inputs-section'),
+        `Damage Calculator character panel must share the My Damage mobile styles (got "${charPanelEl.className}")`);
     charPanelEl.getBoundingClientRect = () => ({
         top: charPanelRect.top - sandbox.scrollY,
         bottom: charPanelRect.bottom - sandbox.scrollY,
@@ -342,6 +356,18 @@ check('arrow: threshold is the END of the Your Character container', () => {
     sandbox.scrollY = 0;
     fireWindowScroll();
     assert(jumpButton.style.display === 'none', 'arrow must hide while the panel is visible');
+});
+
+check('arrow: an all-zero (not yet laid out) rect does not show the arrow', () => {
+    const original = charPanelEl.getBoundingClientRect;
+    charPanelEl.getBoundingClientRect = () => ({
+        top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0,
+    });
+    sandbox.scrollY = 0;
+    modeChoice(0).dispatchEvent(new EventCtor('click'));   // re-evaluates jump visibility
+    assert(jumpButton.style.display === 'none',
+        `zero-size rect must keep the arrow hidden, got "${jumpButton.style.display}"`);
+    charPanelEl.getBoundingClientRect = original;
 });
 
 check('arrow: survives the detached render/attach window (content attached later)', () => {
@@ -493,6 +519,32 @@ check('recent mode: checkbox character input also refreshes the damage', () => {
     guard.dispatchEvent(new EventCtor('change'));
     const after = textOf(standardColumn);
     assert(after !== before, `passive guard did not change damage (before: ${before} | after: ${after})`);
+});
+
+check('character checkbox: clicking the label does not double-toggle Passive Guard', () => {
+    const guard = pageRoot.querySelector('#char_passive_guard');
+    const group = guard.parentElement;
+    const label = (group.children || []).find(child => child.tagName === 'LABEL');
+    assert(!!label, 'Passive Guard label missing');
+    let changes = 0;
+    guard.addEventListener('change', () => { changes++; });
+    const before = guard.checked;
+
+    // Label clicks bubble to the group, but must be left to native activation.
+    label.dispatchEvent(new EventCtor('click', { bubbles: true }));
+    assert(guard.checked === before, 'JS must not toggle the checkbox on a label click');
+    assert(changes === 0, `label click dispatched a synthetic change (${changes})`);
+
+    // Simulate the browser's native label activation.
+    guard.click();
+    assert(guard.checked === !before, 'native label activation must toggle the checkbox');
+    assert(changes === 1, `label click must fire exactly one change, got ${changes}`);
+
+    // Clicking the toggle body must also toggle exactly once.
+    changes = 0;
+    group.click();
+    assert(guard.checked === before, 'group click must toggle the checkbox back');
+    assert(changes === 1, `toggle click must fire exactly one change, got ${changes}`);
 });
 
 check('recent mode: labels and passive conditions are never truncated', () => {

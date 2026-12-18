@@ -146,6 +146,7 @@ config.js → utilities.js → dist/data-obfuscated.js → dist/formulas-obfusca
 
 ## Documentation
 
+- [ROADMAP.md](ROADMAP.md) — clean URLs, SEO/SSG plan, Damage Calculator URLs, sharing and `.html` retirement policy.
 - [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) — architecture, conventions, formulas, benchmarks, testing, debugging.
 - [docs/archive/](docs/archive/) — historical refactoring notes (kept for reference only; they describe an older codebase).
 

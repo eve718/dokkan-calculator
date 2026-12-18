@@ -125,6 +125,20 @@ check('pages: css/theme.css and css/style.css are brace-balanced', () => {
     }
 });
 
+check('pages: defeated tray sits above enemy containers and sizes to its content', () => {
+    const style = read('css/style.css');
+    const ruleMatch = style.match(/\.defeated-tray\s*\{[^}]*\}/);
+    assert(ruleMatch, '.defeated-tray rule missing from css/style.css');
+    assert(/grid-column:\s*1\s*\/\s*-1/.test(ruleMatch[0]),
+        '.defeated-tray must span grid-column 1 / -1 (above enemy cards, not beside them)');
+    assert(/justify-self:\s*start/.test(ruleMatch[0]),
+        '.defeated-tray must stay left-aligned instead of stretching across the row');
+    assert(/width:\s*fit-content/.test(ruleMatch[0]),
+        '.defeated-tray must size dynamically to its chips horizontally');
+    assert(/max-width:\s*100%/.test(ruleMatch[0]),
+        '.defeated-tray must still wrap on narrow screens');
+});
+
 check('pages: netlify.toml has no SPA catch-all redirect and sitemap lists all pages', () => {
     const toml = read('netlify.toml');
     assert(!/to\s*=\s*"\/index\.html"/.test(toml),

@@ -155,9 +155,16 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
             g.style.background = checked ? 'rgba(99,179,237,0.12)' : 'rgba(99,179,237,0.05)';
             g.style.borderColor = checked ? 'rgba(99,179,237,0.45)' : 'rgba(99,179,237,0.2)';
         };
-        g.addEventListener('click', () => {
-            update(!inp.checked);
-            inp.dispatchEvent(new Event('change', { bubbles: true }));
+        inp.addEventListener('change', () => update(inp.checked));
+        inp.addEventListener('click', (event) => event.stopPropagation());
+        g.addEventListener('click', (event) => {
+            const target = event && event.target;
+            if (target === inp) return;
+            if (target && (target.tagName === 'LABEL'
+                || (typeof target.closest === 'function' && target.closest('label')))) {
+                return;
+            }
+            inp.click();
         });
 
         g.appendChild(inp);
@@ -193,7 +200,7 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
 
     // ── Character panel ────────────────────────────────────────────────────────
     const charPanel = document.createElement('div');
-    charPanel.className = 'dc-card';
+    charPanel.className = 'dc-card character-inputs-section';
     charPanel.id = 'dc-character-panel';
     panels.appendChild(charPanel);
 
@@ -282,7 +289,10 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
     const jumpArrowShouldShow = () => {
         if (typeof charPanel.getBoundingClientRect === 'function') {
             const rect = charPanel.getBoundingClientRect();
-            if (rect) return rect.bottom <= 0;   // character panel fully scrolled past
+            // Detached/unlaid-out panels report an all-zero rect; that must not
+            // be mistaken for "panel scrolled above the viewport".
+            if (rect && (rect.width > 0 || rect.height > 0)) return rect.bottom <= 0;
+            if (typeof charPanel.isConnected === 'boolean' && !charPanel.isConnected) return false;
         }
         return (window.scrollY || window.pageYOffset || 0) > JUMP_FALLBACK_SCROLL;
     };
@@ -404,6 +414,10 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
     Object.entries(modeButtons).forEach(([mode, button]) => button.addEventListener('click', () => activateMode(mode)));
     activateMode(initialMode);
 
-    // Defer first calculation until after the page root is attached to the DOM
-    requestAnimationFrame(() => requestAnimationFrame(() => runCalculation()));
+    // Defer first calculation until after the page root is attached to the DOM;
+    // re-evaluate the jump arrow once the panel has real layout too.
+    requestAnimationFrame(() => {
+        updateJumpVisibility();
+        requestAnimationFrame(() => runCalculation());
+    });
 }

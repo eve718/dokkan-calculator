@@ -2354,8 +2354,13 @@ footer::before {
 }
 
 .defeated-tray {
-  flex: 1 1 100%;
+  grid-column: 1 / -1;
+  justify-self: start;
+  flex: 0 1 auto;
+  width: auto;
+  width: fit-content;
   max-width: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

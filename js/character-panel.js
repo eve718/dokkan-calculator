@@ -184,11 +184,21 @@ function renderCharacterInputs(grid) {
                 inputGroup.style.backgroundColor = checked ? 'rgba(99,179,237,0.12)' : 'rgba(99,179,237,0.05)';
                 inputGroup.style.borderColor = checked ? 'rgba(99,179,237,0.45)' : 'rgba(99,179,237,0.2)';
             };
-            inputGroup.addEventListener('click', () => {
-                updateToggle(!inputEl.checked);
-                inputEl.dispatchEvent(new Event('change', { bubbles: true }));
-            });
+            // Sync visuals from the real checkbox state, including keyboard/assistive
+            // activation and label clicks (which toggle the input natively).
+            inputEl.addEventListener('change', () => updateToggle(inputEl.checked));
             inputEl.addEventListener('click', (event) => event.stopPropagation());
+            inputGroup.addEventListener('click', (event) => {
+                const target = event && event.target;
+                if (target === inputEl) return;
+                // A click on the label is handled natively by htmlFor; do not
+                // toggle again or the checkbox flips twice and calculations run twice.
+                if (target && (target.tagName === 'LABEL'
+                    || (typeof target.closest === 'function' && target.closest('label')))) {
+                    return;
+                }
+                inputEl.click();
+            });
 
             inputGroup.appendChild(inputEl);
             inputGroup.appendChild(track);
