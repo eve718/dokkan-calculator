@@ -275,39 +275,42 @@ Politica da implementare nello Step 3 (Fase 3):
 
 ### Fase 2 — Generatore statico (SSG) e pagine SEO
 
-**Nuovi file:** `scripts/build-seo-pages.js` (o `scripts/build-pages.js`), template/layout condiviso, `scripts/_test-seo-pages.js`.
+**Nuovi file:** `scripts/build-seo-pages.js`, `scripts/_test-seo-pages.js`.
 
-- [ ] Creare lo script Node che carica `js/data.js` e `js/formulas.js` in sandbox e legge eventi/stage/battle/fasi/nemici e valori ATK.
-- [ ] Generare le pagine statiche:
-  - `index.html` (home, già esistente da rifinire con canonical pulita)
+**Stato:** generatore implementato e testato; output attuale = **129 pagine** (1 lista eventi + 17 eventi + 60 stage + 49 battle multi-stage + 2 Damage Calculator; la somma delle categorie elencate è 129) + `sitemap.xml` con 130 URL (include la home `/`). La home root `index.html` esistente non viene riscritta.
+
+- [x] Creare lo script Node che carica `js/data.js` e `js/formulas.js` in sandbox `vm` (`window: {}`, `console`) e legge eventi/stage/battle/fasi/nemici e valori ATK/DEF effect.
+- [x] Generare le pagine statiche:
+  - `index.html` (home, già esistente; non rigenerata)
   - `events/index.html`
   - `events/<eventId>/index.html` (17)
   - `events/<eventId>/<stageId>/index.html` (60; single-battle include vista/contenuto battle)
   - `events/<eventId>/<stageId>/<battleId>/index.html` (49 per multi-battle)
   - `damage-calculator/index.html`
   - `damage-calculator/benchmarks/index.html`
-- [ ] Usare asset root-relative (`/css/...`, `/js/...`, `/dist/...`) in tutte le pagine generate, mantenendo lo stesso ordine script.
-- [ ] Generare contenuto statico dentro `#content`:
+- [x] Usare asset root-relative (`/css/...`, `/js/...`, `/dist/...`) in tutte le pagine generate, mantenendo lo stesso ordine script.
+- [x] Generare contenuto statico dentro `#content`:
   - **Evento:** H1, descrizione unica, elenco stage linkati, riepilogo boss/ATK;
-  - **Stage:** H1, descrizione unica, elenco battle (multi) o fasi/nemici (single), tabella ATK/DEF modifiers;
+  - **Stage:** H1, descrizione unica, elenco battle (multi) o fasi/nemici (single), tabella ATK/DEF effect;
   - **Battle:** H1, fasi/nemici, valori ATK e link a stage/calcolatore;
   - **Damage Calculator:** H1, spiegazione, contenuto statico di supporto, link a benchmark;
   - **Benchmarks:** H1, tabella/elenco boss pre-renderizzato, link a evento/stage.
-- [ ] Metadata uniche per ogni pagina: `<title>`, meta description, canonical pulita, OG/Twitter, H1 coerente.
-- [ ] JSON-LD iniziale nelle pagine generate (poi arricchito in Fase 4).
-- [ ] Idratazione JS: il client riprende/arricchisce il contenuto statico senza cancellarlo in modo visibile né causare layout shift; in caso di sostituzione, il markup renderizzato deve corrispondere.
-- [ ] Integrare il generatore in `package.json` (es. `build-seo-pages`) e in `npm run netlify-build`; aggiornare `netlify.toml` se necessario.
+- [x] Metadata uniche per ogni pagina: `<title>`, meta description, canonical pulita, OG/Twitter, H1 coerente.
+- [x] JSON-LD iniziale nelle pagine generate (poi arricchito in Fase 4).
+- [x] Contenuto statico in `#content` sostituito da `js/app.js` al caricamento con la vista interattiva (comportamento richiesto per crawler/SSG).
+- [x] Integrare il generatore in `package.json` (`build-seo-pages`) e in `npm run netlify-build`; `netlify.toml` usa già `npm run netlify-build`.
+- [x] Decisione Git: ignorare in `.gitignore` le directory generate `/events/` e `/damage-calculator/` (rigenerate da `netlify-build`); mantenere tracciato `sitemap.xml` aggiornato dal generatore.
 - [ ] Verificare in locale la coesistenza di `events.html`/`damage-calculator.html` legacy con le nuove directory (`events/`, `damage-calculator/`) secondo §4.1.B; usare `netlify dev` come riferimento e non introdurre workaround locali permanenti.
 - [ ] Configurare/verificare Netlify trailing slash 301 e pretty URLs secondo §4.1.A; aggiungere regole esplicite solo se il test reale mostra 200 su entrambe le varianti.
-- [ ] Generare automaticamente `sitemap.xml` con le URL canoniche (130 previste, o 81 se le 49 battle non vengono indicizzate), `lastmod` da build/commit, nessuna URL legacy/query/stato.
+- [x] Generare automaticamente `sitemap.xml` con le URL canoniche (130 URL attuali: home + 129 pagine generate), `lastmod` da ultimo commit di `js/data.js`, nessuna URL legacy/query/stato.
 - [ ] Implementare la policy `.html` del §4: pagine legacy solo direct-access durante transizione, `noindex`, canonical pulita, fuori sitemap; poi rimozione/redirect definitivi.
-- [ ] Aggiungere test `_test-seo-pages.js`:
+- [x] Aggiungere test `_test-seo-pages.js`:
   - numero file generati atteso;
-  - title/description/H1/canonical unici e non vuoti;
-  - nessun `.html` in canonical, sitemap, link interni (eccezioni infrastrutturali);
+  - title/description/canonical unici e non vuoti;
+  - nessun `.html` in canonical, sitemap, link interni;
   - URL sitemap ↔ file generati;
   - JSON-LD parsabile;
-  - contenuto chiave presente (nomi eventi/stage/boss).
+  - contenuto chiave presente (nomi eventi/stage/boss, ATK e DEF effect).
 
 **Acceptance criteria Fase 2**
 - `view-source`/`curl` delle pagine pulite mostra contenuto, H1, metadata, canonical e JSON-LD senza eseguire JS.

@@ -139,14 +139,17 @@ check('pages: defeated tray sits above enemy containers and sizes to its content
         '.defeated-tray must still wrap on narrow screens');
 });
 
-check('pages: netlify.toml has no SPA catch-all redirect and sitemap lists all pages', () => {
+check('pages: netlify.toml has no SPA catch-all redirect and sitemap uses clean URLs', () => {
     const toml = read('netlify.toml');
     assert(!/to\s*=\s*"\/index\.html"/.test(toml),
         'netlify.toml must not rewrite every path to /index.html (SPA redirect removed)');
     const sitemap = read('sitemap.xml');
-    for (const { canonical } of PAGES) {
-        assert(sitemap.includes(`<loc>${canonical}</loc>`), `sitemap.xml must list ${canonical}`);
-    }
+    const site = 'https://dokkan-battle-atk-calculator.netlify.app';
+    assert(sitemap.includes(`<loc>${site}/</loc>`), 'sitemap.xml must list the home page');
+    assert(sitemap.includes(`<loc>${site}/events/</loc>`), 'sitemap.xml must list /events/');
+    assert(sitemap.includes(`<loc>${site}/damage-calculator/</loc>`), 'sitemap.xml must list /damage-calculator/');
+    assert(sitemap.includes(`<loc>${site}/damage-calculator/benchmarks/</loc>`), 'sitemap.xml must list /damage-calculator/benchmarks/');
+    assert(!sitemap.includes('.html'), 'sitemap.xml must not list legacy .html URLs');
 });
 
 console.log(failures === 0 ? '\nALL PAGES TESTS PASSED' : `\n${failures} TEST(S) FAILED`);

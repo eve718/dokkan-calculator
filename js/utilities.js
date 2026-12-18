@@ -101,6 +101,21 @@ function bindThousandsFormatting(input) {
 }
 
 /**
+ * Convert a data asset path (e.g. `images/enemies/card.webp`) into a
+ * root-relative URL. Nested clean routes (`/events/1722/`, `/events/1722/.../`,
+ * `/damage-calculator/benchmarks/`) would otherwise resolve relative data paths
+ * against the current directory and request `/events/images/...` (404).
+ * @param {string} assetPath
+ * @returns {string}
+ */
+function toRootRelativeAssetPath(assetPath) {
+    if (assetPath === null || assetPath === undefined || assetPath === '') return '';
+    const value = String(assetPath);
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) return value;
+    return value.startsWith('/') ? value : `/${value.replace(/^\.\//, '')}`;
+}
+
+/**
  * Resolve an enemy's Dokkan type key (STR/TEQ/INT/PHY/AGL) from its data or icon.
  * @param {Object} enemy
  * @returns {string|null}

@@ -1470,6 +1470,55 @@ footer::before {
   max-width: 680px;
 }
 
+/* Static SEO snapshot shown before js/app.js hydrates #content */
+.seo-static .seo-intro,
+.seo-static .seo-note {
+  margin: 0 0 18px;
+  font-size: 0.95rem;
+  line-height: 1.7;
+  color: var(--color-text-muted);
+  max-width: 820px;
+}
+
+.seo-static-section {
+  margin: 26px 0;
+}
+
+.seo-static-section > h2,
+.seo-static-section > h3 {
+  margin: 0 0 12px;
+}
+
+.seo-atk-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: 0.85rem;
+}
+
+.seo-atk-table th,
+.seo-atk-table td {
+  padding: 7px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.seo-atk-table th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.seo-static .seo-cta {
+  margin: 18px 0;
+  font-weight: 600;
+}
+
+.seo-static .seo-cta a,
+.seo-static .seo-about a {
+  color: var(--color-accent);
+}
+
 .footer-disclaimer {
   font-size: 0.82rem;
   color: #cbd5e0;

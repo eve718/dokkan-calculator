@@ -1061,6 +1061,11 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         assert(firstEventCard && firstEventCard.tagName === 'A' && /^\/events\/[^/]+\/$/.test(String(firstEventCard.href)),
             `event cards must be real anchors to clean event URLs, got ${firstEventCard && firstEventCard.tagName} ${firstEventCard && firstEventCard.href}`);
         assert(!/\.html/.test(String(firstEventCard.href)), 'event cards must not use .html URLs');
+        const firstEventImage = (firstEventCard.children || []).find(child => child.tagName === 'IMG');
+        assert(!!firstEventImage && String(firstEventImage.src).startsWith('/images/events/'),
+            `event card image must be root-relative, got ${firstEventImage && firstEventImage.src}`);
+        assert(String(firstEventImage.srcset || '').split(',').every(part => part.trim().startsWith('/images/events/')),
+            `event card srcset must be root-relative, got ${firstEventImage && firstEventImage.srcset}`);
         assert(!(firstEventCard.children || []).some(child => String(child.className || '').includes('card-tooltip')),
             'event card tooltip must be removed');
         const eventMeta = findByClass(firstEventCard, 'card-meta');
@@ -1187,6 +1192,33 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         sandbox.history = originalHistory;
         vm.runInContext(`document.body.dataset.page = 'home';`, sandbox);
     }
+});
+
+check('assets: nested clean routes build root-relative event and enemy image URLs', () => {
+    const helper = JSON.parse(vm.runInContext(`JSON.stringify({
+        event: toRootRelativeAssetPath('images/events/1722.webp'),
+        enemy: toRootRelativeAssetPath('images/enemies/card_1031430_thumb.webp'),
+        alreadyRoot: toRootRelativeAssetPath('/images/types/ex_int.webp'),
+        external: toRootRelativeAssetPath('https://cdn.example.com/a.webp'),
+        empty: toRootRelativeAssetPath(''),
+    })`, sandbox));
+    assert(helper.event === '/images/events/1722.webp', `event asset path: ${helper.event}`);
+    assert(helper.enemy === '/images/enemies/card_1031430_thumb.webp', `enemy asset path: ${helper.enemy}`);
+    assert(helper.alreadyRoot === '/images/types/ex_int.webp', `root-relative unchanged: ${helper.alreadyRoot}`);
+    assert(helper.external === 'https://cdn.example.com/a.webp', `external URL unchanged: ${helper.external}`);
+    assert(helper.empty === '', `empty path unchanged: "${helper.empty}"`);
+
+    const enemySrcs = JSON.parse(vm.runInContext(`
+        (() => {
+            const event = gameData.events[0];
+            const stage = event.stages[0];
+            const enemy = getStageBattles(stage)[0].phases[0].enemies[0];
+            const container = createEnemyImageContainer(enemy);
+            return JSON.stringify(container.children.map(child => child.src));
+        })()
+    `, sandbox));
+    assert(enemySrcs.length >= 3 && enemySrcs.every(src => String(src).startsWith('/images/')),
+        `enemy image container must use root-relative /images/ URLs, got ${JSON.stringify(enemySrcs)}`);
 });
 
 check('damage mode: initial My Damage mode renders character inputs and exposes damage results', () => {

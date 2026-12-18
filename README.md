@@ -103,14 +103,15 @@ config.js → utilities.js → dist/data-obfuscated.js → dist/formulas-obfusca
 
 | Command | What it does |
 |---|---|
-| `npm test` | Full suite: `validate-data` → `verify-dist` → `_test-damage-engine` → `_test-pages` → `_test-persist` → `_test-damage-page` → `_test-dist` |
+| `npm test` | Full suite: `validate-data` → `verify-dist` → `_test-damage-engine` → `_test-pages` → `_test-persist` → `_test-damage-page` → `_test-scroll` → `_test-seo-pages` → `_test-dist` |
 | `npm run check` | Fast gate: `validate-data` + `verify-dist` + `_test-damage-engine` + `_test-pages` + `_test-dist` (used by the pre-commit hook) |
 | `npm run verify-dist` | Checks `dist/*` matches `js/data.js` + `js/formulas.js` (data tree, formula keys, results) |
+| `npm run build-seo-pages` | Generates the static SEO `index.html` pages under `events/` and `damage-calculator/` + `sitemap.xml` (129 pages + 130 sitemap URLs) |
 | `npm run new-entry` | Interactive CLI wizard: create/edit events and generate formula stubs |
 | `npm run dokkandb-preview` | Reads the local, manually collected dokkandb.com API dumps in `mock_data/` (no network requests), prints the event/stage/phase/enemy mapping + open gaps, and writes `scripts/output/dokkandb-preview.json` + a ready-to-review stage draft (`scripts/output/dokkandb-<event>-stage<n>-draft.js`). See the DokkanDB Acceptable Use policy in `docs/DEVELOPER_GUIDE.md` |
 | `npm run obfuscate` | Regenerates `dist/data-obfuscated.js` and `dist/formulas-obfuscated.js` (runs `generate-og-image` first) |
 | `npm run generate-og-image` | Rebuilds the 1200×630 social preview image |
-| `npm run netlify-build` | No-op (the site uses the pre-obfuscated `dist/` files) |
+| `npm run netlify-build` | Runs `scripts/build-seo-pages.js` (generates clean-route static pages + `sitemap.xml`) before Netlify publishes the repository root |
 
 ## How to Add or Edit an Event
 
@@ -140,7 +141,8 @@ config.js → utilities.js → dist/data-obfuscated.js → dist/formulas-obfusca
 
 - All HTML pages load `dist/data-obfuscated.js` and `dist/formulas-obfuscated.js`; `js/data.js` and `js/formulas.js` are the editable, versioned sources.
 - `npm run obfuscate` rewrites both `dist/` files with `javascript-obfuscator` (default options). Default options rewrite some string literals into an encoded string array, so runtime code must never parse formula source (`String(formula)`): defeated-flag detection is behavioural and `_test-dist.js` guards it on the real obfuscated bundle.
-- Always run `npm test` (it includes `verify-dist`) after editing data/formulas and commit the regenerated `dist/` files: Netlify deploys the repository as-is (`netlify.toml`; `netlify-build` is a no-op).
+- Always run `npm test` (it includes `verify-dist` and `_test-seo-pages`) after editing data/formulas and commit the regenerated `dist/` files. Netlify runs `npm run netlify-build` (`node scripts/build-seo-pages.js`) before publishing the repository root (`netlify.toml`); the generator writes the clean-route pages and `sitemap.xml` from `js/data.js` + `js/formulas.js` (with `lastmod` from the latest commit touching `js/data.js`).
+- Generated `events/` and `damage-calculator/` directories are gitignored (rebuilt by `npm run build-seo-pages` / `netlify-build`); `sitemap.xml` stays tracked and is updated by the generator when data changes.
 - **CI**: `.github/workflows/ci.yml` runs `npm test` on every push / pull request.
 - **Local hook**: `git config core.hooksPath .githooks` enables the fast pre-commit gate (`validate-data` + `verify-dist` + `_test-dist`).
 

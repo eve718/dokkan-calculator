@@ -814,7 +814,7 @@ function createEnemyImageContainer(enemy) {
     // Add background frame image if provided
     if (enemy.background) {
         const bgImg = document.createElement('img');
-        bgImg.src = enemy.background;
+        bgImg.src = toRootRelativeAssetPath(enemy.background);
         bgImg.alt = 'card frame';
         bgImg.className = 'enemy-bg';
         bgImg.loading = 'lazy';
@@ -824,7 +824,7 @@ function createEnemyImageContainer(enemy) {
 
     // Add main character image
     const mainImg = document.createElement('img');
-    mainImg.src = enemy.image || '';
+    mainImg.src = toRootRelativeAssetPath(enemy.image || '');
     mainImg.alt = enemy.name || 'character';
     mainImg.className = 'enemy-image';
     mainImg.loading = 'lazy';
@@ -834,7 +834,7 @@ function createEnemyImageContainer(enemy) {
     // Add type icon overlay
     if (enemy.typeIcon) {
         const typeImg = document.createElement('img');
-        typeImg.src = enemy.typeIcon;
+        typeImg.src = toRootRelativeAssetPath(enemy.typeIcon);
         typeImg.alt = 'type';
         typeImg.className = 'enemy-type';
         typeImg.loading = 'lazy';
@@ -845,7 +845,7 @@ function createEnemyImageContainer(enemy) {
     // Add rarity icon overlay
     if (enemy.rarityIcon) {
         const rarityImg = document.createElement('img');
-        rarityImg.src = enemy.rarityIcon;
+        rarityImg.src = toRootRelativeAssetPath(enemy.rarityIcon);
         rarityImg.alt = 'rarity';
         rarityImg.className = 'enemy-rarity';
         rarityImg.loading = 'lazy';
