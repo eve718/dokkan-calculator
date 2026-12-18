@@ -139,10 +139,20 @@ check('pages: defeated tray sits above enemy containers and sizes to its content
         '.defeated-tray must still wrap on narrow screens');
 });
 
-check('pages: netlify.toml has no SPA catch-all redirect and sitemap uses clean URLs', () => {
+check('pages: netlify.toml has no SPA catch-all redirect, builds SEO pages and redirects legacy pages', () => {
     const toml = read('netlify.toml');
     assert(!/to\s*=\s*"\/index\.html"/.test(toml),
         'netlify.toml must not rewrite every path to /index.html (SPA redirect removed)');
+    assert(/command\s*=\s*"npm run netlify-build"/.test(toml),
+        'netlify.toml must run npm run netlify-build');
+    assert(/from\s*=\s*"\/events\.html"[\s\S]*?to\s*=\s*"\/events\/"[\s\S]*?status\s*=\s*301/.test(toml),
+        'netlify.toml must 301 /events.html to /events/');
+    assert(/from\s*=\s*"\/damage-calculator\.html"[\s\S]*?to\s*=\s*"\/damage-calculator\/"[\s\S]*?status\s*=\s*301/.test(toml),
+        'netlify.toml must 301 /damage-calculator.html to /damage-calculator/');
+    assert(/from\s*=\s*"\/stages\.html"[\s\S]*?to\s*=\s*"\/events\/:event\/"[\s\S]*?query\s*=\s*\{\s*event\s*=\s*":event"\s*\}/.test(toml),
+        'netlify.toml must map /stages.html?event= to /events/:event/');
+    assert(!/from\s*=\s*"\/events\/:eventId"[\s\S]*?to\s*=\s*"\/events\/:eventId\/"/.test(toml),
+        'netlify.toml must not add trailing-slash redirect rules (normalized by Netlify Pretty URLs)');
     const sitemap = read('sitemap.xml');
     const site = 'https://dokkan-battle-atk-calculator.netlify.app';
     assert(sitemap.includes(`<loc>${site}/</loc>`), 'sitemap.xml must list the home page');

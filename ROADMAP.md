@@ -376,6 +376,8 @@ Politica da implementare nello Step 3 (Fase 3):
 
 ### Fase 5 — Chiusura policy `.html`, redirect e pulizia finale
 
+**Stato preparazione Deploy Preview:** `netlify.toml` aggiornato con build `npm run netlify-build` e redirect 301 per le pagine legacy (`/events.html`, `/damage-calculator.html`, e mapping query per stages/battles/enemies). Trailing slash delegato a Netlify Pretty URLs (default); nessuna regola slash forzata perché Netlify normalizza prima del match. Push/Deploy Preview e QA esterni ancora da eseguire: il push da questo ambiente è bloccato da autenticazione GitHub mancante.
+
 - [ ] Verificare con grep/test che non esistano link, canonical, sitemap, JSON-LD o share URL contenenti `.html` (esclusi file infrastrutturali/verifica Google).
 - [ ] Convertire i bridge legacy in redirect 301 in `netlify.toml`/`_redirects` dove possibile (inclusi i casi con query) o mantenerli solo come fallback manuale direct-access durante la transizione.
 - [ ] Rimuovere dal deploy i file legacy di contenuto (`events.html`, `stages.html`, `battles.html`, `enemies.html`, `damage-calculator.html`) quando le nuove URL sono attive e indicizzate.

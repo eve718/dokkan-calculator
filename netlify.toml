@@ -5,8 +5,70 @@
 [build.environment]
   NODE_VERSION = "16"
 
+# Trailing-slash normalization is handled by Netlify Pretty URLs (enabled by
+# default): /events/1722 -> /events/1722/. Redirect rules cannot add or remove
+# trailing slashes because Netlify normalizes paths before matching rules.
+
 [[redirects]]
   from = "/index.html"
   to = "/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/events.html"
+  to = "/events/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/stages.html"
+  to = "/events/:event/"
+  status = 301
+  force = true
+  query = { event = ":event" }
+
+[[redirects]]
+  from = "/stages.html"
+  to = "/events/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/battles.html"
+  to = "/events/:event/:stage/"
+  status = 301
+  force = true
+  query = { event = ":event", stage = ":stage" }
+
+[[redirects]]
+  from = "/battles.html"
+  to = "/events/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/enemies.html"
+  to = "/events/:event/:stage/:battle/"
+  status = 301
+  force = true
+  query = { event = ":event", stage = ":stage", battle = ":battle", phase = ":phase" }
+
+[[redirects]]
+  from = "/enemies.html"
+  to = "/events/:event/:stage/:battle/"
+  status = 301
+  force = true
+  query = { event = ":event", stage = ":stage", battle = ":battle" }
+
+[[redirects]]
+  from = "/enemies.html"
+  to = "/events/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/damage-calculator.html"
+  to = "/damage-calculator/"
   status = 301
   force = true
