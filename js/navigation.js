@@ -220,7 +220,7 @@ function createWelcomeCard(onBrowse) {
     closeButton.textContent = '×';
     card.appendChild(closeButton);
 
-    const title = document.createElement('h3');
+    const title = document.createElement('h2');
     title.textContent = 'New here? Three quick steps';
     card.appendChild(title);
 
@@ -460,7 +460,7 @@ function showHomePage(container) {
         const kickerEl = document.createElement('span');
         kickerEl.className = 'home-choice-kicker';
         kickerEl.textContent = kicker;
-        const titleEl = document.createElement('h3');
+        const titleEl = document.createElement('h2');
         titleEl.textContent = titleText;
         const descEl = document.createElement('p');
         descEl.textContent = descText;

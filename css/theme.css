@@ -292,7 +292,7 @@ h2.hero-title {
   box-shadow: var(--shadow-sm);
 }
 
-.welcome-card h3 { margin: 0 0 8px; color: var(--color-text); font-size: 1rem; letter-spacing: 0; }
+.welcome-card h2 { margin: 0 0 8px; color: var(--color-text); font-size: 1rem; letter-spacing: 0; }
 
 .welcome-close {
   position: absolute;
@@ -931,7 +931,7 @@ select:focus-visible {
   text-transform: uppercase;
 }
 
-.home-choice h3 {
+.home-choice h2 {
   margin: 0;
   color: var(--color-text);
   font-size: 1.35rem;
