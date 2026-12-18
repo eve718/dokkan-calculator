@@ -376,7 +376,7 @@ Politica da implementare nello Step 3 (Fase 3):
 
 ### Fase 5 — Chiusura policy `.html`, redirect e pulizia finale
 
-**Stato:** Fase 5 completata su branch/Deploy Preview. `netlify.toml` esegue `npm run netlify-build` e applica redirect 301 per le pagine legacy (`.html` semplici, `stages.html`/`battles.html`/`enemies.html` con query). Il generatore produce anche `_redirects` (54 alias forzati 301) per portare gli URL legacy single-battle a 3 segmenti al canonical `/events/<event>/<stage>/` evitando i 404. I 5 file legacy di contenuto sono stati rimossi dal repo. Trailing slash delegato a Netlify Pretty URLs (default); nessuna regola slash forzata. QA curl sulla preview: `/events` e `/damage-calculator` → 301 con slash, tutte le pagine pulite 200, redirect legacy single-battle `301 → 301 → 200` e multi-battle `301 → 200`. Resta manuale l’invio sitemap/verifica indicizzazione in Google Search Console.
+**Stato:** Fase 5 completata e mergiata su `main` (PR #1, deploy di produzione attivo). `netlify.toml` esegue `npm run netlify-build` e applica redirect 301 per le pagine legacy (`.html` semplici, `stages.html`/`battles.html`/`enemies.html` con query). Il generatore produce anche `_redirects` (54 alias forzati 301) per portare gli URL legacy single-battle a 3 segmenti al canonical `/events/<event>/<stage>/` evitando i 404. I 5 file legacy di contenuto sono stati rimossi dal repo. Trailing slash delegato a Netlify Pretty URLs (default); nessuna regola slash forzata. QA curl su preview e produzione: `/events` e `/damage-calculator` → 301 con slash, tutte le pagine pulite 200, redirect legacy single-battle `301 → 301 → 200` e multi-battle `301 → 200`, `robots.txt` punta a `sitemap.xml` (130 URL pulite). Resta manuale l’invio sitemap/verifica indicizzazione in Google Search Console.
 
 - [x] Verificare con grep/test che non esistano link, canonical, sitemap, JSON-LD o share URL contenenti `.html` (esclusi file infrastrutturali/verifica Google).
 - [x] Convertire i bridge legacy in redirect 301 in `netlify.toml`/`_redirects` dove possibile (inclusi i casi con query) o mantenerli solo come fallback manuale direct-access durante la transizione.
@@ -402,7 +402,7 @@ Politica da implementare nello Step 3 (Fase 3):
   - Lighthouse mobile/desktop;
   - sitemap e robots;
   - nessuna URL `.html` interna.
-  (Verificati: curl/no-JS, canonical/metadata, JSON-LD via test locali su 129 pagine, sitemap/robots, Lighthouse mobile preview `perf 76 / a11y 98 / bp 92 / seo 92` — `is-crawlable` rosso solo per header `noindex` preview Netlify; Rich Results Test manuale e Lighthouse desktop/produzione da completare.)
+  (Verificati in produzione: curl/no-JS, canonical/metadata, JSON-LD via test locali su 129 pagine, sitemap/robots, Lighthouse mobile `perf 86 / a11y 100 / bp 100 / seo 100` e desktop `perf 96 / a11y 100 / bp 100 / seo 100`; `heading-order` corretto nel follow-up `5cc0a12`. Rich Results Test manuale e invio Google Search Console da completare.)
 - [x] Commit e push (con approvazione).
 
 ---
