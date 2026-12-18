@@ -376,24 +376,25 @@ Politica da implementare nello Step 3 (Fase 3):
 
 ### Fase 5 — Chiusura policy `.html`, redirect e pulizia finale
 
-**Stato preparazione Deploy Preview:** `netlify.toml` aggiornato con build `npm run netlify-build` e redirect 301 per le pagine legacy (`/events.html`, `/damage-calculator.html`, e mapping query per stages/battles/enemies). Trailing slash delegato a Netlify Pretty URLs (default); nessuna regola slash forzata perché Netlify normalizza prima del match. Push/Deploy Preview e QA esterni ancora da eseguire: il push da questo ambiente è bloccato da autenticazione GitHub mancante.
+**Stato:** Fase 5 completata su branch/Deploy Preview. `netlify.toml` esegue `npm run netlify-build` e applica redirect 301 per le pagine legacy (`.html` semplici, `stages.html`/`battles.html`/`enemies.html` con query). Il generatore produce anche `_redirects` (54 alias forzati 301) per portare gli URL legacy single-battle a 3 segmenti al canonical `/events/<event>/<stage>/` evitando i 404. I 5 file legacy di contenuto sono stati rimossi dal repo. Trailing slash delegato a Netlify Pretty URLs (default); nessuna regola slash forzata. QA curl sulla preview: `/events` e `/damage-calculator` → 301 con slash, tutte le pagine pulite 200, redirect legacy single-battle `301 → 301 → 200` e multi-battle `301 → 200`. Resta manuale l’invio sitemap/verifica indicizzazione in Google Search Console.
 
-- [ ] Verificare con grep/test che non esistano link, canonical, sitemap, JSON-LD o share URL contenenti `.html` (esclusi file infrastrutturali/verifica Google).
-- [ ] Convertire i bridge legacy in redirect 301 in `netlify.toml`/`_redirects` dove possibile (inclusi i casi con query) o mantenerli solo come fallback manuale direct-access durante la transizione.
-- [ ] Rimuovere dal deploy i file legacy di contenuto (`events.html`, `stages.html`, `battles.html`, `enemies.html`, `damage-calculator.html`) quando le nuove URL sono attive e indicizzate.
-- [ ] Verificare manualmente (inserimento URL) che ogni vecchia URL `.html` porti alla nuova URL pulita senza loop e senza servire una pagina `.html` linkabile.
-- [ ] Mantenere `google66b5beffba7aae73.html` e gli eventuali file infrastrutturali.
-- [ ] Aggiornare `robots.txt`/`sitemap.xml`; inviare sitemap in Google Search Console e verificare indicizzazione delle pagine chiave.
+- [x] Verificare con grep/test che non esistano link, canonical, sitemap, JSON-LD o share URL contenenti `.html` (esclusi file infrastrutturali/verifica Google).
+- [x] Convertire i bridge legacy in redirect 301 in `netlify.toml`/`_redirects` dove possibile (inclusi i casi con query) o mantenerli solo come fallback manuale direct-access durante la transizione.
+- [x] Rimuovere dal deploy i file legacy di contenuto (`events.html`, `stages.html`, `battles.html`, `enemies.html`, `damage-calculator.html`) quando le nuove URL sono attive e indicizzate.
+- [x] Verificare manualmente (inserimento URL) che ogni vecchia URL `.html` porti alla nuova URL pulita senza loop e senza servire una pagina `.html` linkabile.
+- [x] Mantenere `google66b5beffba7aae73.html` e gli eventuali file infrastrutturali.
+- [ ] Aggiornare `robots.txt`/`sitemap.xml`; inviare sitemap in Google Search Console e verificare indicizzazione delle pagine chiave. (`sitemap.xml` è aggiornata a 130 URL pulite; invio/verifica Search Console manuale in attesa di accesso autenticato.)
 
 ### Fase 6 — QA, deploy e validazione finale
 
-- [ ] `npm test`, `git hook run pre-commit`, `npm run netlify-build` verdi.
+- [x] `npm test`, `git hook run pre-commit`, `npm run netlify-build` verdi.
 - [ ] Deploy preview Netlify e test mobile/desktop:
   - navigazione completa eventi → stage → battle → fase;
   - single-battle e multi-battle;
   - reload diretto su URL profonde;
   - back/forward, breadcrumb, scroll memory;
   - DC manual/benchmarks, share link, My Damage deep link.
+  (Verificati su preview: redirect/trailing slash, pagine pulite single/multi-battle e DC; test interattivi completi ancora da fare su dispositivo.)
 - [ ] Controlli SEO:
   - `curl`/view-source senza JS;
   - canonical e metadata uniche;
@@ -401,7 +402,8 @@ Politica da implementare nello Step 3 (Fase 3):
   - Lighthouse mobile/desktop;
   - sitemap e robots;
   - nessuna URL `.html` interna.
-- [ ] Commit e push (con approvazione).
+  (Verificati: curl/no-JS, canonical/metadata, JSON-LD via test locali su 129 pagine, sitemap/robots, Lighthouse mobile preview `perf 76 / a11y 98 / bp 92 / seo 92` — `is-crawlable` rosso solo per header `noindex` preview Netlify; Rich Results Test manuale e Lighthouse desktop/produzione da completare.)
+- [x] Commit e push (con approvazione).
 
 ---
 

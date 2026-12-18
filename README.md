@@ -31,11 +31,10 @@ A free calculator for Dragon Ball Z Dokkan Battle players. Look up any boss's AT
 
 ```
 ├── index.html                   # Home landing (Browse events / Damage Calculator; metadata, JSON-LD, script load order)
-├── events.html                  # Event selection page (search + image cards with stage/enemy counts)
-├── stages.html                  # Event stages page           (?event=ID)
-├── battles.html                 # Stage battles page          (?event=ID&stage=ID)
-├── enemies.html                 # Enemy phases/ATK page       (?event=ID&stage=ID&battle=ID[&phase=ID])
-├── damage-calculator.html       # Standalone DC page          (?mode=manual|benchmarks)
+├── sitemap.xml                  # Sitemap of clean canonical routes (tracked; updated by the generator)
+├── netlify.toml                 # Build command, publish root and 301 redirects for legacy .html URLs
+├── events/, damage-calculator/  # Generated clean-route pages (gitignored; rebuilt by npm run netlify-build)
+├── _redirects                   # Generated single-battle alias redirects (gitignored; rebuilt on build)
 ├── js/
 │   ├── config.js                # AppConfig: timings, selectors, ID patterns, live refs
 │   ├── utilities.js             # ClipboardOps (copy feedback)
@@ -91,7 +90,7 @@ git config core.hooksPath .githooks   # optional: run the fast pre-commit checks
 
 ### Local run
 
-No bundler: open `index.html` directly or serve the folder (e.g. `python -m http.server 8000`). The app is a multi-page site: `index.html` (home landing: Browse events / Damage Calculator), `events.html` (events list), `stages.html?event=<id>`, `battles.html?event=<id>&stage=<id>`, `enemies.html?event=<id>&stage=<id>&battle=<id>[&phase=<id>]`, `damage-calculator.html[?mode=manual|benchmarks]`. Every page loads the same script chain in this order (do not change it):
+No bundler: serve the folder (e.g. `python -m http.server 8000`) after running `npm run build-seo-pages` to generate the clean-route pages. Public URLs are clean, trailing-slash routes: `/`, `/events/`, `/events/<eventId>/`, `/events/<eventId>/<stageId>/` (single-battle stages show enemies directly), `/events/<eventId>/<stageId>/<battleId>/` (multi-battle stages), `/damage-calculator/`, `/damage-calculator/benchmarks/`. Legacy `.html` URLs are handled by 301 redirects in `netlify.toml`; the old root `.html` content pages have been removed. Every page loads the same script chain in this order (do not change it):
 
 ```
 config.js → utilities.js → dist/data-obfuscated.js → dist/formulas-obfuscated.js
@@ -106,12 +105,12 @@ config.js → utilities.js → dist/data-obfuscated.js → dist/formulas-obfusca
 | `npm test` | Full suite: `validate-data` → `verify-dist` → `_test-damage-engine` → `_test-pages` → `_test-persist` → `_test-damage-page` → `_test-scroll` → `_test-seo-pages` → `_test-dist` |
 | `npm run check` | Fast gate: `validate-data` + `verify-dist` + `_test-damage-engine` + `_test-pages` + `_test-dist` (used by the pre-commit hook) |
 | `npm run verify-dist` | Checks `dist/*` matches `js/data.js` + `js/formulas.js` (data tree, formula keys, results) |
-| `npm run build-seo-pages` | Generates the static SEO `index.html` pages under `events/` and `damage-calculator/` + `sitemap.xml` (129 pages + 130 sitemap URLs) |
+| `npm run build-seo-pages` | Generates the static SEO `index.html` pages under `events/` and `damage-calculator/` + `sitemap.xml` (129 pages + 130 sitemap URLs) + `_redirects` (54 single-battle alias redirects) |
 | `npm run new-entry` | Interactive CLI wizard: create/edit events and generate formula stubs |
 | `npm run dokkandb-preview` | Reads the local, manually collected dokkandb.com API dumps in `mock_data/` (no network requests), prints the event/stage/phase/enemy mapping + open gaps, and writes `scripts/output/dokkandb-preview.json` + a ready-to-review stage draft (`scripts/output/dokkandb-<event>-stage<n>-draft.js`). See the DokkanDB Acceptable Use policy in `docs/DEVELOPER_GUIDE.md` |
 | `npm run obfuscate` | Regenerates `dist/data-obfuscated.js` and `dist/formulas-obfuscated.js` (runs `generate-og-image` first) |
 | `npm run generate-og-image` | Rebuilds the 1200×630 social preview image |
-| `npm run netlify-build` | Runs `scripts/build-seo-pages.js` (generates clean-route static pages + `sitemap.xml`) before Netlify publishes the repository root |
+| `npm run netlify-build` | Runs `scripts/build-seo-pages.js` (generates clean-route static pages + `sitemap.xml` + `_redirects`) before Netlify publishes the repository root |
 
 ## How to Add or Edit an Event
 
@@ -142,7 +141,7 @@ config.js → utilities.js → dist/data-obfuscated.js → dist/formulas-obfusca
 - All HTML pages load `dist/data-obfuscated.js` and `dist/formulas-obfuscated.js`; `js/data.js` and `js/formulas.js` are the editable, versioned sources.
 - `npm run obfuscate` rewrites both `dist/` files with `javascript-obfuscator` (default options). Default options rewrite some string literals into an encoded string array, so runtime code must never parse formula source (`String(formula)`): defeated-flag detection is behavioural and `_test-dist.js` guards it on the real obfuscated bundle.
 - Always run `npm test` (it includes `verify-dist` and `_test-seo-pages`) after editing data/formulas and commit the regenerated `dist/` files. Netlify runs `npm run netlify-build` (`node scripts/build-seo-pages.js`) before publishing the repository root (`netlify.toml`); the generator writes the clean-route pages and `sitemap.xml` from `js/data.js` + `js/formulas.js` (with `lastmod` from the latest commit touching `js/data.js`).
-- Generated `events/` and `damage-calculator/` directories are gitignored (rebuilt by `npm run build-seo-pages` / `netlify-build`); `sitemap.xml` stays tracked and is updated by the generator when data changes.
+- Generated `events/` and `damage-calculator/` directories and `_redirects` are gitignored (rebuilt by `npm run build-seo-pages` / `netlify-build`); `sitemap.xml` stays tracked and is updated by the generator when data changes.
 - **CI**: `.github/workflows/ci.yml` runs `npm test` on every push / pull request.
 - **Local hook**: `git config core.hooksPath .githooks` enables the fast pre-commit gate (`validate-data` + `verify-dist` + `_test-dist`).
 
