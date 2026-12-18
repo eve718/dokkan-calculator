@@ -1,9 +1,10 @@
 // Verifies the multi-page architecture:
-//  - the 5 HTML pages exist with the expected <body data-page>, head metadata,
-//    #content / #breadcrumb containers and the shared script chain (js/app.js);
+//  - the root index.html declares home metadata/script chain; clean routes are
+//    generated under events/ and damage-calculator/ and tested by _test-seo-pages;
+//  - legacy root .html content pages are removed (301 redirects handle old URLs);
 //  - no SPA router (showPage) remains in the HTML/JS sources;
 //  - Netlify no longer rewrites every path to index.html and the sitemap lists
-//    all pages.
+//    clean URLs.
 const fs = require('fs');
 const path = require('path');
 
@@ -24,12 +25,8 @@ function assert(condition, message) { if (!condition) throw new Error(message ||
 
 const PAGES = [
     { file: 'index.html', page: 'home', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/' },
-    { file: 'events.html', page: 'events', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/events.html' },
-    { file: 'stages.html', page: 'stages', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/stages.html' },
-    { file: 'battles.html', page: 'battles', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/battles.html' },
-    { file: 'enemies.html', page: 'enemies', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/enemies.html' },
-    { file: 'damage-calculator.html', page: 'damage-calculator', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/damage-calculator.html' },
 ];
+const LEGACY_PAGES = ['events.html', 'stages.html', 'battles.html', 'enemies.html', 'damage-calculator.html'];
 
 const REQUIRED_SCRIPTS = [
     'js/config.js', 'js/utilities.js', 'dist/data-obfuscated.js', 'dist/formulas-obfuscated.js',
@@ -37,7 +34,7 @@ const REQUIRED_SCRIPTS = [
     'js/calculator.js', 'js/enemies-page.js', 'js/damage-calculator-page.js', 'js/app.js',
 ];
 
-check('pages: all 6 HTML pages declare the right data-page, containers and canonical', () => {
+check('pages: root index.html declares the right data-page, containers and canonical', () => {
     for (const { file, page, canonical } of PAGES) {
         const html = read(file);
         assert(new RegExp(`<body[^>]*data-page="${page}"`).test(html),
@@ -55,6 +52,15 @@ check('pages: all 6 HTML pages declare the right data-page, containers and canon
         assert(/<title>[^<]+<\/title>/.test(html), `${file}: missing title`);
         assert(/<meta name="description"[\s\S]*?content="[^"]+"/.test(html), `${file}: missing meta description`);
     }
+});
+
+check('pages: legacy root .html content pages are removed', () => {
+    for (const file of LEGACY_PAGES) {
+        assert(!fs.existsSync(path.join(root, file)),
+            `${file} must be removed from the final site (redirects handle the legacy URL)`);
+    }
+    assert(fs.existsSync(path.join(root, 'google66b5beffba7aae73.html')),
+        'Google Search Console verification file must remain');
 });
 
 check('pages: every page loads the shared script chain in order, app.js last', () => {
