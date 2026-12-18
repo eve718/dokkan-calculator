@@ -45,7 +45,7 @@ const sandbox = {
         setItem: (key, value) => store.set(key, String(value)),
         removeItem: key => store.delete(key),
     },
-    location: { pathname: '/events.html', search: '' },
+    location: { pathname: '/events/', search: '' },
     history: {
         scrollRestoration: 'auto',
         state: null,
@@ -105,19 +105,19 @@ check('scroll memory: initializes manual scroll restoration and listeners', () =
 });
 
 check('scroll memory: saves per-URL scroll offsets (and normalizes index.html)', () => {
-    sandbox.location.pathname = '/events.html';
+    sandbox.location.pathname = '/events/';
     sandbox.location.search = '';
     sandbox.scrollY = 640; sandbox.pageYOffset = 640;
     fireWindow('scroll');
-    assert(store.get('dokkan_scroll_/events.html') === '{"y":640}',
-        `events scroll not saved: ${store.get('dokkan_scroll_/events.html')}`);
+    assert(store.get('dokkan_scroll_/events/') === '{"y":640}',
+        `events scroll not saved: ${store.get('dokkan_scroll_/events/')}`);
 
-    sandbox.location.pathname = '/enemies.html';
-    sandbox.location.search = '?event=1&stage=2&battle=3';
+    sandbox.location.pathname = '/events/1/2/3/';
+    sandbox.location.search = '?phase=3';
     sandbox.scrollY = 123; sandbox.pageYOffset = 123;
     call('saveScrollPosition()');
-    assert(store.get('dokkan_scroll_/enemies.html?event=1&stage=2&battle=3') === '{"y":123}',
-        'enemies scroll key must include query string');
+    assert(store.get('dokkan_scroll_/events/1/2/3/?phase=3') === '{"y":123}',
+        'clean battle scroll key must include query string');
 
     sandbox.location.pathname = '/index.html';
     sandbox.location.search = '';
@@ -127,7 +127,7 @@ check('scroll memory: saves per-URL scroll offsets (and normalizes index.html)',
 });
 
 check('scroll memory: restores saved offset on Back and focuses body for keyboard scrolling', () => {
-    sandbox.location.pathname = '/events.html';
+    sandbox.location.pathname = '/events/';
     sandbox.location.search = '';
     navType = 'back_forward';
     sandbox.scrollY = 0; sandbox.pageYOffset = 0;
@@ -148,8 +148,8 @@ check('scroll memory: restores saved offset on Back and focuses body for keyboar
 });
 
 check('scroll memory: normal (non-back) navigation does not restore, forced restore works for bfcache', () => {
-    sandbox.location.pathname = '/enemies.html';
-    sandbox.location.search = '?event=1&stage=2&battle=3';
+    sandbox.location.pathname = '/events/1/2/3/';
+    sandbox.location.search = '?phase=3';
     navType = 'navigate';
     sandbox.scrollY = 0; sandbox.pageYOffset = 0;
     assert(call('restoreScrollPositionIfNeeded()') === false, 'normal navigation must not restore');
@@ -161,7 +161,7 @@ check('scroll memory: normal (non-back) navigation does not restore, forced rest
 
 check('scroll memory: history.state marker identifies Back/Forward independently of navigation timing', () => {
     sandbox.history.state = null;
-    sandbox.location.pathname = '/events.html';
+    sandbox.location.pathname = '/events/';
     sandbox.location.search = '';
     assert(call('hasScrollHistoryEntry()') === false, 'fresh history entry must be unmarked');
     call('markScrollHistoryEntry()');
@@ -174,24 +174,24 @@ check('scroll memory: history.state marker identifies Back/Forward independently
 });
 
 check('scroll memory: internal link clicks capture the current scroll before navigation', () => {
-    sandbox.location.pathname = '/events.html';
+    sandbox.location.pathname = '/events/';
     sandbox.location.search = '';
     sandbox.scrollY = 777; sandbox.pageYOffset = 777;
     const anchor = {
         closest: selector => (selector === 'a[href]' ? anchor : null),
-        getAttribute: name => (name === 'href' ? 'stages.html?event=1' : null),
+        getAttribute: name => (name === 'href' ? '/events/1722/' : null),
     };
     (docListeners.click || []).forEach(fn => fn({ target: anchor }));
-    assert(store.get('dokkan_scroll_/events.html') === '{"y":777}',
-        `click did not save scroll: ${store.get('dokkan_scroll_/events.html')}`);
+    assert(store.get('dokkan_scroll_/events/') === '{"y":777}',
+        `click did not save scroll: ${store.get('dokkan_scroll_/events/')}`);
     assert(!store.has('dokkan_scroll_restore_target'),
         'normal event-card click must not request scroll restore');
 });
 
 check('scroll memory: breadcrumb clicks restore the destination page scroll', () => {
-    store.set('dokkan_scroll_/events.html', '{"y":540}');
-    sandbox.location.pathname = '/stages.html';
-    sandbox.location.search = '?event=1722';
+    store.set('dokkan_scroll_/events/', '{"y":540}');
+    sandbox.location.pathname = '/events/1722/';
+    sandbox.location.search = '';
     sandbox.scrollY = 880; sandbox.pageYOffset = 880;
     navType = 'navigate';
     sandbox.history.state = null;
@@ -203,17 +203,17 @@ check('scroll memory: breadcrumb clicks restore the destination page scroll', ()
                 || selector.includes('.back-button')) return {};
             return null;
         },
-        getAttribute: name => (name === 'href' ? 'events.html' : null),
+        getAttribute: name => (name === 'href' ? '/events/' : null),
     };
     (docListeners.click || []).forEach(fn => fn({ target: breadcrumbAnchor, button: 0 }));
 
-    assert(store.get('dokkan_scroll_/stages.html?event=1722') === '{"y":880}',
+    assert(store.get('dokkan_scroll_/events/1722/') === '{"y":880}',
         'breadcrumb click must still save the current page scroll');
-    assert(store.get('dokkan_scroll_restore_target') === 'dokkan_scroll_/events.html',
+    assert(store.get('dokkan_scroll_restore_target') === 'dokkan_scroll_/events/',
         `breadcrumb destination not recorded: ${store.get('dokkan_scroll_restore_target')}`);
 
     // Loading the breadcrumb destination is a normal navigation, not back_forward.
-    sandbox.location.pathname = '/events.html';
+    sandbox.location.pathname = '/events/';
     sandbox.location.search = '';
     sandbox.scrollY = 0; sandbox.pageYOffset = 0;
     const restored = call('restoreScrollPositionIfNeeded()');
@@ -224,8 +224,8 @@ check('scroll memory: breadcrumb clicks restore the destination page scroll', ()
 
 check('scroll memory: back-button clicks restore the destination and stale targets are discarded', () => {
     store.set('dokkan_scroll_/', '{"y":300}');
-    sandbox.location.pathname = '/damage-calculator.html';
-    sandbox.location.search = '?mode=manual';
+    sandbox.location.pathname = '/damage-calculator/';
+    sandbox.location.search = '';
     sandbox.scrollY = 210; sandbox.pageYOffset = 210;
     navType = 'navigate';
     sandbox.history.state = null;
@@ -243,16 +243,16 @@ check('scroll memory: back-button clicks restore the destination and stale targe
         `back-button target not recorded: ${store.get('dokkan_scroll_restore_target')}`);
 
     // A pending target for another URL must not restore and must be cleared.
-    sandbox.location.pathname = '/enemies.html';
-    sandbox.location.search = '?event=1';
+    sandbox.location.pathname = '/events/1/2/';
+    sandbox.location.search = '';
     sandbox.scrollY = 0; sandbox.pageYOffset = 0;
     assert(call('restoreScrollPositionIfNeeded()') === false,
         'a pending target for another URL must not restore');
     assert(!store.has('dokkan_scroll_restore_target'), 'stale restore target must be consumed');
 
     // Clicking the back button again and loading Home restores its offset.
-    sandbox.location.pathname = '/damage-calculator.html';
-    sandbox.location.search = '?mode=manual';
+    sandbox.location.pathname = '/damage-calculator/';
+    sandbox.location.search = '';
     sandbox.scrollY = 210; sandbox.pageYOffset = 210;
     (docListeners.click || []).forEach(fn => fn({ target: backAnchor, button: 0 }));
     sandbox.location.pathname = '/';
@@ -265,8 +265,8 @@ check('scroll memory: back-button clicks restore the destination and stale targe
 
 check('scroll memory: modified breadcrumb clicks do not request restore', () => {
     store.delete('dokkan_scroll_restore_target');
-    sandbox.location.pathname = '/stages.html';
-    sandbox.location.search = '?event=1722';
+    sandbox.location.pathname = '/events/1722/';
+    sandbox.location.search = '';
     sandbox.scrollY = 0; sandbox.pageYOffset = 0;
     const breadcrumbAnchor = {
         closest(selector) {
@@ -274,7 +274,7 @@ check('scroll memory: modified breadcrumb clicks do not request restore', () => 
             if (selector.includes('#breadcrumb')) return {};
             return null;
         },
-        getAttribute: name => (name === 'href' ? 'events.html' : null),
+        getAttribute: name => (name === 'href' ? '/events/' : null),
     };
     (docListeners.click || []).forEach(fn => fn({ target: breadcrumbAnchor, button: 0, ctrlKey: true }));
     assert(!store.has('dokkan_scroll_restore_target'),

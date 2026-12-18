@@ -19,6 +19,11 @@ scripts/_*-out*.txt
 # Generated entry wizard output
 scripts/output/
 
+# Generated static SEO pages (rebuilt by npm run build-seo-pages / netlify-build)
+/events/
+/damage-calculator/
+/_redirects
+
 # Local raw JSON dumps (collected by hand, not used at runtime)
 mock_data/
 

@@ -6,13 +6,14 @@
     "new-entry": "node scripts/new-entry.js",
     "dokkandb-preview": "node scripts/dokkandb-preview.js",
     "generate-og-image": "node scripts/generate-og-image.js",
-    "test": "node scripts/validate-data.js && node scripts/verify-dist.js && node scripts/_test-damage-engine.js && node scripts/_test-pages.js && node scripts/_test-persist.js && node scripts/_test-damage-page.js && node scripts/_test-scroll.js && node scripts/_test-dist.js",
+    "test": "node scripts/validate-data.js && node scripts/verify-dist.js && node scripts/_test-damage-engine.js && node scripts/_test-pages.js && node scripts/_test-persist.js && node scripts/_test-damage-page.js && node scripts/_test-scroll.js && node scripts/_test-seo-pages.js && node scripts/_test-dist.js",
     "check": "node scripts/validate-data.js && node scripts/verify-dist.js && node scripts/_test-damage-engine.js && node scripts/_test-pages.js && node scripts/_test-dist.js",
     "verify-dist": "node scripts/verify-dist.js",
+    "build-seo-pages": "node scripts/build-seo-pages.js",
     "preobfuscate": "npm run generate-og-image && echo 'Original files ready for obfuscation'",
     "obfuscate": "javascript-obfuscator js/data.js --output dist/data-obfuscated.js && javascript-obfuscator js/formulas.js --output dist/formulas-obfuscated.js",
     "postobfuscate": "echo 'Obfuscation complete'",
-    "netlify-build": "echo 'Using pre-obfuscated files - no build needed'"
+    "netlify-build": "node scripts/build-seo-pages.js"
   },
   "devDependencies": {
     "javascript-obfuscator": "^4.0.0",

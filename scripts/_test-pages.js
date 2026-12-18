@@ -1,9 +1,10 @@
 // Verifies the multi-page architecture:
-//  - the 5 HTML pages exist with the expected <body data-page>, head metadata,
-//    #content / #breadcrumb containers and the shared script chain (js/app.js);
+//  - the root index.html declares home metadata/script chain; clean routes are
+//    generated under events/ and damage-calculator/ and tested by _test-seo-pages;
+//  - legacy root .html content pages are removed (301 redirects handle old URLs);
 //  - no SPA router (showPage) remains in the HTML/JS sources;
 //  - Netlify no longer rewrites every path to index.html and the sitemap lists
-//    all pages.
+//    clean URLs.
 const fs = require('fs');
 const path = require('path');
 
@@ -24,12 +25,8 @@ function assert(condition, message) { if (!condition) throw new Error(message ||
 
 const PAGES = [
     { file: 'index.html', page: 'home', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/' },
-    { file: 'events.html', page: 'events', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/events.html' },
-    { file: 'stages.html', page: 'stages', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/stages.html' },
-    { file: 'battles.html', page: 'battles', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/battles.html' },
-    { file: 'enemies.html', page: 'enemies', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/enemies.html' },
-    { file: 'damage-calculator.html', page: 'damage-calculator', canonical: 'https://dokkan-battle-atk-calculator.netlify.app/damage-calculator.html' },
 ];
+const LEGACY_PAGES = ['events.html', 'stages.html', 'battles.html', 'enemies.html', 'damage-calculator.html'];
 
 const REQUIRED_SCRIPTS = [
     'js/config.js', 'js/utilities.js', 'dist/data-obfuscated.js', 'dist/formulas-obfuscated.js',
@@ -37,7 +34,7 @@ const REQUIRED_SCRIPTS = [
     'js/calculator.js', 'js/enemies-page.js', 'js/damage-calculator-page.js', 'js/app.js',
 ];
 
-check('pages: all 6 HTML pages declare the right data-page, containers and canonical', () => {
+check('pages: root index.html declares the right data-page, containers and canonical', () => {
     for (const { file, page, canonical } of PAGES) {
         const html = read(file);
         assert(new RegExp(`<body[^>]*data-page="${page}"`).test(html),
@@ -55,6 +52,15 @@ check('pages: all 6 HTML pages declare the right data-page, containers and canon
         assert(/<title>[^<]+<\/title>/.test(html), `${file}: missing title`);
         assert(/<meta name="description"[\s\S]*?content="[^"]+"/.test(html), `${file}: missing meta description`);
     }
+});
+
+check('pages: legacy root .html content pages are removed', () => {
+    for (const file of LEGACY_PAGES) {
+        assert(!fs.existsSync(path.join(root, file)),
+            `${file} must be removed from the final site (redirects handle the legacy URL)`);
+    }
+    assert(fs.existsSync(path.join(root, 'google66b5beffba7aae73.html')),
+        'Google Search Console verification file must remain');
 });
 
 check('pages: every page loads the shared script chain in order, app.js last', () => {
@@ -125,14 +131,41 @@ check('pages: css/theme.css and css/style.css are brace-balanced', () => {
     }
 });
 
-check('pages: netlify.toml has no SPA catch-all redirect and sitemap lists all pages', () => {
+check('pages: defeated tray sits above enemy containers and sizes to its content', () => {
+    const style = read('css/style.css');
+    const ruleMatch = style.match(/\.defeated-tray\s*\{[^}]*\}/);
+    assert(ruleMatch, '.defeated-tray rule missing from css/style.css');
+    assert(/grid-column:\s*1\s*\/\s*-1/.test(ruleMatch[0]),
+        '.defeated-tray must span grid-column 1 / -1 (above enemy cards, not beside them)');
+    assert(/justify-self:\s*start/.test(ruleMatch[0]),
+        '.defeated-tray must stay left-aligned instead of stretching across the row');
+    assert(/width:\s*fit-content/.test(ruleMatch[0]),
+        '.defeated-tray must size dynamically to its chips horizontally');
+    assert(/max-width:\s*100%/.test(ruleMatch[0]),
+        '.defeated-tray must still wrap on narrow screens');
+});
+
+check('pages: netlify.toml has no SPA catch-all redirect, builds SEO pages and redirects legacy pages', () => {
     const toml = read('netlify.toml');
     assert(!/to\s*=\s*"\/index\.html"/.test(toml),
         'netlify.toml must not rewrite every path to /index.html (SPA redirect removed)');
+    assert(/command\s*=\s*"npm run netlify-build"/.test(toml),
+        'netlify.toml must run npm run netlify-build');
+    assert(/from\s*=\s*"\/events\.html"[\s\S]*?to\s*=\s*"\/events\/"[\s\S]*?status\s*=\s*301/.test(toml),
+        'netlify.toml must 301 /events.html to /events/');
+    assert(/from\s*=\s*"\/damage-calculator\.html"[\s\S]*?to\s*=\s*"\/damage-calculator\/"[\s\S]*?status\s*=\s*301/.test(toml),
+        'netlify.toml must 301 /damage-calculator.html to /damage-calculator/');
+    assert(/from\s*=\s*"\/stages\.html"[\s\S]*?to\s*=\s*"\/events\/:event\/"[\s\S]*?query\s*=\s*\{\s*event\s*=\s*":event"\s*\}/.test(toml),
+        'netlify.toml must map /stages.html?event= to /events/:event/');
+    assert(!/from\s*=\s*"\/events\/:eventId"[\s\S]*?to\s*=\s*"\/events\/:eventId\/"/.test(toml),
+        'netlify.toml must not add trailing-slash redirect rules (normalized by Netlify Pretty URLs)');
     const sitemap = read('sitemap.xml');
-    for (const { canonical } of PAGES) {
-        assert(sitemap.includes(`<loc>${canonical}</loc>`), `sitemap.xml must list ${canonical}`);
-    }
+    const site = 'https://dokkan-battle-atk-calculator.netlify.app';
+    assert(sitemap.includes(`<loc>${site}/</loc>`), 'sitemap.xml must list the home page');
+    assert(sitemap.includes(`<loc>${site}/events/</loc>`), 'sitemap.xml must list /events/');
+    assert(sitemap.includes(`<loc>${site}/damage-calculator/</loc>`), 'sitemap.xml must list /damage-calculator/');
+    assert(sitemap.includes(`<loc>${site}/damage-calculator/benchmarks/</loc>`), 'sitemap.xml must list /damage-calculator/benchmarks/');
+    assert(!sitemap.includes('.html'), 'sitemap.xml must not list legacy .html URLs');
 });
 
 console.log(failures === 0 ? '\nALL PAGES TESTS PASSED' : `\n${failures} TEST(S) FAILED`);

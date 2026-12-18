@@ -101,6 +101,99 @@ function bindThousandsFormatting(input) {
 }
 
 /**
+ * Convert a data asset path (e.g. `images/enemies/card.webp`) into a
+ * root-relative URL. Nested clean routes (`/events/1722/`, `/events/1722/.../`,
+ * `/damage-calculator/benchmarks/`) would otherwise resolve relative data paths
+ * against the current directory and request `/events/images/...` (404).
+ * @param {string} assetPath
+ * @returns {string}
+ */
+function toRootRelativeAssetPath(assetPath) {
+    if (assetPath === null || assetPath === undefined || assetPath === '') return '';
+    const value = String(assetPath);
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) return value;
+    return value.startsWith('/') ? value : `/${value.replace(/^\.\//, '')}`;
+}
+
+/**
+ * Turn a root-relative path into an absolute URL using the current origin.
+ * Returns the input unchanged when already absolute (or when no origin exists,
+ * e.g. in isolated unit-test sandboxes).
+ * @param {string} urlPath
+ * @returns {string}
+ */
+function buildAbsoluteUrl(urlPath) {
+    if (urlPath === null || urlPath === undefined || urlPath === '') return '';
+    const value = String(urlPath);
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) return value;
+    const origin = (typeof window !== 'undefined' && window.location && window.location.origin)
+        ? String(window.location.origin)
+        : '';
+    if (!origin || origin === 'null') return value;
+    return `${origin}${value.startsWith('/') ? '' : '/'}${value}`;
+}
+
+/** Temporarily show share/copy feedback on a button. */
+function showShareFeedback(button, message) {
+    if (!button) return;
+    if (!button.__shareOriginalText) button.__shareOriginalText = button.textContent || 'Share result';
+    if (button.__shareFeedbackTimer !== null && button.__shareFeedbackTimer !== undefined
+        && typeof clearTimeout === 'function') {
+        clearTimeout(button.__shareFeedbackTimer);
+    }
+    button.textContent = message;
+    if (button.classList && typeof button.classList.add === 'function') {
+        button.classList.add('share-feedback');
+    }
+    const timer = setTimeout(() => {
+        button.textContent = button.__shareOriginalText;
+        if (button.classList && typeof button.classList.remove === 'function') {
+            button.classList.remove('share-feedback');
+        }
+        button.__shareFeedbackTimer = null;
+    }, 2000);
+    button.__shareFeedbackTimer = timer;
+}
+
+/**
+ * Share a result via Web Share API when available, otherwise copy the absolute
+ * URL to the clipboard and show temporary button feedback.
+ * @param {{title?: string, text?: string, url?: string}} payload
+ * @param {HTMLElement|null} button
+ * @returns {Promise<boolean>}
+ */
+async function shareOrCopyResult(payload, button) {
+    const data = payload || {};
+    const title = data.title || 'Dokkan Battle Enemy Calculator';
+    const text = data.text || '';
+    const url = buildAbsoluteUrl(data.url || '');
+    if (!url) return false;
+
+    if (typeof navigator !== 'undefined' && navigator && typeof navigator.share === 'function') {
+        try {
+            await navigator.share({ title, text, url });
+            showShareFeedback(button, 'Shared!');
+            return true;
+        } catch (error) {
+            if (error && error.name === 'AbortError') return false;
+            // Any other Web Share failure falls back to clipboard copy.
+        }
+    }
+
+    if (typeof navigator !== 'undefined' && navigator && navigator.clipboard
+        && typeof navigator.clipboard.writeText === 'function') {
+        try {
+            await navigator.clipboard.writeText(url);
+            showShareFeedback(button, 'Copied!');
+            return true;
+        } catch (error) { /* fall through to failure feedback */ }
+    }
+
+    showShareFeedback(button, 'Copy failed');
+    return false;
+}
+
+/**
  * Resolve an enemy's Dokkan type key (STR/TEQ/INT/PHY/AGL) from its data or icon.
  * @param {Object} enemy
  * @returns {string|null}

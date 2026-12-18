@@ -18,12 +18,13 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const registry = new Map();          // id -> element
 const sessionStorageMap = new Map();
 const winListeners = {};             // window-level listeners (scroll)
-function EventCtor(type) {
+function EventCtor(type, options) {
     this.type = type;
-    this.bubbles = false;
+    this.bubbles = !!(options && options.bubbles);
     this.defaultPrevented = false;
+    this._propagationStopped = false;
     this.preventDefault = () => { this.defaultPrevented = true; };
-    this.stopPropagation = () => {};
+    this.stopPropagation = () => { this._propagationStopped = true; };
 }
 
 function queryIn(rootEl, sel) {
@@ -108,9 +109,20 @@ function makeEl(tag) {
         },
         addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
         dispatchEvent(evt) {
-            if (evt) evt.target = this;
+            if (evt && evt.target == null) evt.target = this;
             (listeners[evt && evt.type] || []).forEach(fn => fn.call(this, evt));
+            if (evt && evt.bubbles && !evt._propagationStopped && this.parentElement) {
+                this.parentElement.dispatchEvent(evt);
+            }
             return true;
+        },
+        click() {
+            if (this.type === 'checkbox') this.checked = !this.checked;
+            this.dispatchEvent(new EventCtor('click'));
+            if (this.type === 'checkbox') {
+                this.dispatchEvent(new EventCtor('input'));
+                this.dispatchEvent(new EventCtor('change'));
+            }
         },
         setAttribute() {}, getAttribute: () => null, closest: () => null,
         remove() {}, focus() {}, scrollIntoView() {},
@@ -226,9 +238,19 @@ const fireWindowScroll = () => {
 };
 
 let failures = 0;
+const pendingChecks = [];
 function check(name, fn) {
     try {
-        fn();
+        const result = fn();
+        if (result && typeof result.then === 'function') {
+            pendingChecks.push(result.then(() => {
+                console.log(`PASS  ${name}`);
+            }).catch(err => {
+                failures++;
+                console.log(`FAIL  ${name}\n      ${err.message}`);
+            }));
+            return;
+        }
         console.log(`PASS  ${name}`);
     } catch (err) {
         failures++;
@@ -236,6 +258,20 @@ function check(name, fn) {
     }
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
+
+let shareCheckQueue = Promise.resolve();
+function queueShareCheck(name, fn) {
+    shareCheckQueue = shareCheckQueue.then(async () => {
+        try {
+            await fn();
+            console.log(`PASS  ${name}`);
+        } catch (err) {
+            failures++;
+            console.log(`FAIL  ${name}\n      ${err.message}`);
+        }
+    });
+    pendingChecks.push(shareCheckQueue);
+}
 
 let pageRoot = null;
 let jumpButton = null;
@@ -269,6 +305,8 @@ check('setup: render the Damage Calculator page', () => {
     // the page scroll, so bottom <= 0 means "the panel has been scrolled past".
     charPanelEl = findByClass(pageRoot, 'char-inputs-grid').parentElement;
     assert(!!charPanelEl, 'character panel missing');
+    assert(String(charPanelEl.className || '').split(/\s+/).includes('character-inputs-section'),
+        `Damage Calculator character panel must share the My Damage mobile styles (got "${charPanelEl.className}")`);
     charPanelEl.getBoundingClientRect = () => ({
         top: charPanelRect.top - sandbox.scrollY,
         bottom: charPanelRect.bottom - sandbox.scrollY,
@@ -342,6 +380,18 @@ check('arrow: threshold is the END of the Your Character container', () => {
     sandbox.scrollY = 0;
     fireWindowScroll();
     assert(jumpButton.style.display === 'none', 'arrow must hide while the panel is visible');
+});
+
+check('arrow: an all-zero (not yet laid out) rect does not show the arrow', () => {
+    const original = charPanelEl.getBoundingClientRect;
+    charPanelEl.getBoundingClientRect = () => ({
+        top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0,
+    });
+    sandbox.scrollY = 0;
+    modeChoice(0).dispatchEvent(new EventCtor('click'));   // re-evaluates jump visibility
+    assert(jumpButton.style.display === 'none',
+        `zero-size rect must keep the arrow hidden, got "${jumpButton.style.display}"`);
+    charPanelEl.getBoundingClientRect = original;
 });
 
 check('arrow: survives the detached render/attach window (content attached later)', () => {
@@ -493,6 +543,32 @@ check('recent mode: checkbox character input also refreshes the damage', () => {
     guard.dispatchEvent(new EventCtor('change'));
     const after = textOf(standardColumn);
     assert(after !== before, `passive guard did not change damage (before: ${before} | after: ${after})`);
+});
+
+check('character checkbox: clicking the label does not double-toggle Passive Guard', () => {
+    const guard = pageRoot.querySelector('#char_passive_guard');
+    const group = guard.parentElement;
+    const label = (group.children || []).find(child => child.tagName === 'LABEL');
+    assert(!!label, 'Passive Guard label missing');
+    let changes = 0;
+    guard.addEventListener('change', () => { changes++; });
+    const before = guard.checked;
+
+    // Label clicks bubble to the group, but must be left to native activation.
+    label.dispatchEvent(new EventCtor('click', { bubbles: true }));
+    assert(guard.checked === before, 'JS must not toggle the checkbox on a label click');
+    assert(changes === 0, `label click dispatched a synthetic change (${changes})`);
+
+    // Simulate the browser's native label activation.
+    guard.click();
+    assert(guard.checked === !before, 'native label activation must toggle the checkbox');
+    assert(changes === 1, `label click must fire exactly one change, got ${changes}`);
+
+    // Clicking the toggle body must also toggle exactly once.
+    changes = 0;
+    group.click();
+    assert(guard.checked === before, 'group click must toggle the checkbox back');
+    assert(changes === 1, `toggle click must fire exactly one change, got ${changes}`);
 });
 
 check('recent mode: labels and passive conditions are never truncated', () => {
@@ -795,8 +871,9 @@ check('benchmarks: state survives a phase round trip (sub-section + edits)', () 
     const imageLink = findByClass(candidate, 'dc-boss-image-link');
     assert(!!imageLink, 'benchmark cards must link to their phase');
     const phaseHref = String(imageLink.href || '');
-    assert(/^enemies\.html\?/.test(phaseHref) && /event=/.test(phaseHref) && /stage=/.test(phaseHref) && /battle=/.test(phaseHref) && /phase=/.test(phaseHref),
-        `benchmark link must point to enemies.html with event/stage/battle/phase, got ${phaseHref}`);
+    assert(/^\/events\/[^/]+\/[^/]+\/(?:[^/]+\/)?\?phase=[^&]+/.test(phaseHref)
+        && !/\.html/.test(phaseHref),
+        `benchmark link must point to clean phase URL with phase query, got ${phaseHref}`);
 
     // 4) edit a character value while on the phase screen (triggers a recalculation)
     const defense = pageRoot.querySelector('#char_defense');
@@ -932,29 +1009,54 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
     sandbox.history = { replaceState: (state, title, url) => replaced.push(url) };
 
     try {
-        const eventId = vm.runInContext(
-            `String((gameData.events.find(e => (e.stages || []).length > 0) || gameData.events[0]).id)`, sandbox);
+        const ids = JSON.parse(vm.runInContext(`JSON.stringify((() => {
+            const singleEvent = gameData.events.find(e => (e.stages || []).some(s => getStageBattles(s).length === 1));
+            const multiEvent = gameData.events.find(e => (e.stages || []).some(s => getStageBattles(s).length > 1));
+            const singleStage = singleEvent.stages.find(s => getStageBattles(s).length === 1);
+            const multiStage = multiEvent.stages.find(s => getStageBattles(s).length > 1);
+            return {
+                singleEventId: String(singleEvent.id),
+                singleStageId: String(singleStage.id),
+                singleBattleId: String(getStageBattles(singleStage)[0].id),
+                multiEventId: String(multiEvent.id),
+                multiStageId: String(multiStage.id),
+                multiBattleId: String(getStageBattles(multiStage)[0].id),
+            };
+        })())`, sandbox));
+        const eventId = ids.singleEventId;
         const urls = JSON.parse(vm.runInContext(`JSON.stringify({
             home: buildPageUrl('home'),
             events: buildPageUrl('events'),
-            stages: buildPageUrl('stages', '${eventId}'),
-            battles: buildPageUrl('battles', '${eventId}', 'S1'),
-            enemies: buildPageUrl('enemies', '${eventId}', 'S1', 'B1', 'P1'),
+            stages: buildPageUrl('stages', '${ids.singleEventId}'),
+            battles: buildPageUrl('battles', '${ids.multiEventId}', '${ids.multiStageId}'),
+            enemiesSingle: buildPageUrl('enemies', '${ids.singleEventId}', '${ids.singleStageId}', '${ids.singleBattleId}', 'P1'),
+            enemiesMulti: buildPageUrl('enemies', '${ids.multiEventId}', '${ids.multiStageId}', '${ids.multiBattleId}', 'P1'),
+            enemiesDamage: buildPageUrl('enemies', '${ids.singleEventId}', '${ids.singleStageId}', '${ids.singleBattleId}', 'P1', { mode: 'damage' }),
+            dcManual: buildPageUrl('damage-calculator'),
             dc: buildPageUrl('damage-calculator', null, null, null, null, { mode: 'benchmarks' }),
-            parsed: parseQueryString('?event=${eventId}&stage=S%201&phase=P1&mode=manual'),
+            parsed: parseQueryString('?event=${ids.singleEventId}&stage=S%201&phase=P1&mode=manual'),
         })`, sandbox));
 
         assert(urls.home === '/', `home URL: ${urls.home}`);
-        assert(urls.events === 'events.html', `events URL: ${urls.events}`);
-        assert(urls.stages === `stages.html?event=${eventId}`, `stages URL: ${urls.stages}`);
-        assert(urls.battles === `battles.html?event=${eventId}&stage=S1`, `battles URL: ${urls.battles}`);
-        assert(urls.enemies === `enemies.html?event=${eventId}&stage=S1&battle=B1&phase=P1`, `enemies URL: ${urls.enemies}`);
-        assert(urls.dc === 'damage-calculator.html?mode=benchmarks', `DC URL: ${urls.dc}`);
-        assert(urls.parsed.event === eventId && urls.parsed.stage === 'S 1' && urls.parsed.phase === 'P1' && urls.parsed.mode === 'manual',
+        assert(urls.events === '/events/', `events URL: ${urls.events}`);
+        assert(urls.stages === `/events/${ids.singleEventId}/`, `stages URL: ${urls.stages}`);
+        assert(urls.battles === `/events/${ids.multiEventId}/${ids.multiStageId}/`, `battles URL: ${urls.battles}`);
+        assert(urls.enemiesSingle === `/events/${ids.singleEventId}/${ids.singleStageId}/?phase=P1`,
+            `single-battle enemies URL: ${urls.enemiesSingle}`);
+        assert(urls.enemiesMulti === `/events/${ids.multiEventId}/${ids.multiStageId}/${ids.multiBattleId}/?phase=P1`,
+            `multi-battle enemies URL: ${urls.enemiesMulti}`);
+        assert(urls.enemiesDamage === `/events/${ids.singleEventId}/${ids.singleStageId}/?phase=P1&mode=damage`,
+            `My Damage URL: ${urls.enemiesDamage}`);
+        assert(urls.dcManual === '/damage-calculator/', `manual DC URL: ${urls.dcManual}`);
+        assert(urls.dc === '/damage-calculator/benchmarks/', `DC URL: ${urls.dc}`);
+        assert(urls.parsed.event === ids.singleEventId && urls.parsed.stage === 'S 1' && urls.parsed.phase === 'P1' && urls.parsed.mode === 'manual',
             `query parsing: ${JSON.stringify(urls.parsed)}`);
+        Object.values(urls).forEach(value => {
+            if (typeof value === 'string') assert(!/\.html/.test(value), `URL must not contain .html: ${value}`);
+        });
 
-        const navigated = vm.runInContext(`navigateTo('stages', '${eventId}')`, sandbox);
-        assert(navigated === `stages.html?event=${eventId}`, `navigateTo return: ${navigated}`);
+        const navigated = vm.runInContext(`navigateTo('stages', '${ids.singleEventId}')`, sandbox);
+        assert(navigated === `/events/${ids.singleEventId}/`, `navigateTo return: ${navigated}`);
         assert(assigned[0] === navigated, `navigateTo must call location.assign, got ${JSON.stringify(assigned)}`);
 
         // Bootstrap: home landing page (two choices)
@@ -967,9 +1069,9 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         assert(!findByClass(page, 'home-intro'), 'home landing paragraph text must be removed');
         const choices = findAllByClass(page, 'home-choice');
         assert(choices.length === 2
-            && choices[0].tagName === 'A' && choices[0].href === 'events.html'
-            && choices[1].tagName === 'A' && choices[1].href === 'damage-calculator.html',
-            `home choices must link to events.html and damage-calculator.html, got ${choices.map(c => c.href).join(', ')}`);
+            && choices[0].tagName === 'A' && choices[0].href === '/events/'
+            && choices[1].tagName === 'A' && choices[1].href === '/damage-calculator/',
+            `home choices must link to /events/ and /damage-calculator/, got ${choices.map(c => c.href).join(', ')}`);
 
         // Bootstrap: events page (image-only cards, no title overlay)
         vm.runInContext(`document.body.dataset.page = 'events';`, sandbox);
@@ -980,8 +1082,14 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         const eventsGrid = (page.children || []).find(child => child.id === 'events-grid');
         assert(!!eventsGrid, 'events grid must be rendered');
         const firstEventCard = eventsGrid.children[0];
-        assert(firstEventCard && firstEventCard.tagName === 'A' && /^stages\.html\?event=/.test(String(firstEventCard.href)),
-            `event cards must be real anchors to stages.html, got ${firstEventCard && firstEventCard.tagName} ${firstEventCard && firstEventCard.href}`);
+        assert(firstEventCard && firstEventCard.tagName === 'A' && /^\/events\/[^/]+\/$/.test(String(firstEventCard.href)),
+            `event cards must be real anchors to clean event URLs, got ${firstEventCard && firstEventCard.tagName} ${firstEventCard && firstEventCard.href}`);
+        assert(!/\.html/.test(String(firstEventCard.href)), 'event cards must not use .html URLs');
+        const firstEventImage = (firstEventCard.children || []).find(child => child.tagName === 'IMG');
+        assert(!!firstEventImage && String(firstEventImage.src).startsWith('/images/events/'),
+            `event card image must be root-relative, got ${firstEventImage && firstEventImage.src}`);
+        assert(String(firstEventImage.srcset || '').split(',').every(part => part.trim().startsWith('/images/events/')),
+            `event card srcset must be root-relative, got ${firstEventImage && firstEventImage.srcset}`);
         assert(!(firstEventCard.children || []).some(child => String(child.className || '').includes('card-tooltip')),
             'event card tooltip must be removed');
         const eventMeta = findByClass(firstEventCard, 'card-meta');
@@ -991,7 +1099,7 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
             `event card must keep the stage/enemy count description, got ${eventMeta && textOf(eventMeta)}`);
         assert(String(breadcrumb.innerHTML).includes('href="/"'), `home breadcrumb link: ${breadcrumb.innerHTML}`);
 
-        // Bootstrap: stages page from body[data-page] + query string
+        // Bootstrap: stages page from legacy body[data-page] + query string
         vm.runInContext(`document.body.dataset.page = 'stages';`, sandbox);
         sandbox.location.search = `?event=${eventId}`;
         vm.runInContext('bootstrapPage()', sandbox);
@@ -999,23 +1107,104 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
         const stagesGrid = (page.children || []).find(child => child.id === 'stages-grid');
         assert(!!stagesGrid, 'stages grid must be rendered');
         const backLink = findByClass(page, 'back-button');
-        assert(!!backLink && backLink.tagName === 'A' && backLink.href === 'events.html',
-            `stages back button must be an anchor to events.html, got ${backLink && backLink.tagName} ${backLink && backLink.href}`);
+        assert(!!backLink && backLink.tagName === 'A' && backLink.href === '/events/',
+            `stages back button must be an anchor to /events/, got ${backLink && backLink.tagName} ${backLink && backLink.href}`);
         const firstStageCard = stagesGrid.children[0];
         assert(firstStageCard && firstStageCard.tagName === 'A'
-            && /^(battles\.html\?event=|enemies\.html\?event=)/.test(String(firstStageCard.href)),
-            `stage cards must be real anchors, got ${firstStageCard && firstStageCard.tagName} ${firstStageCard && firstStageCard.href}`);
-        assert(String(breadcrumb.innerHTML).includes('href="events.html"'), `events breadcrumb link: ${breadcrumb.innerHTML}`);
-        assert(!String(breadcrumb.innerHTML).includes(`href="stages.html?event=${eventId}"`),
+            && /^\/events\/[^/]+\/[^/]+\/$/.test(String(firstStageCard.href)),
+            `stage cards must be real anchors to clean stage URLs, got ${firstStageCard && firstStageCard.tagName} ${firstStageCard && firstStageCard.href}`);
+        assert(String(breadcrumb.innerHTML).includes('href="/events/"'), `events breadcrumb link: ${breadcrumb.innerHTML}`);
+        assert(!String(breadcrumb.innerHTML).includes(`href="/events/${eventId}/"`),
             `current event breadcrumb must not be clickable: ${breadcrumb.innerHTML}`);
         assert(/<span aria-current="page">[^<]+<\/span>/.test(String(breadcrumb.innerHTML)),
             `current page crumb must be plain text: ${breadcrumb.innerHTML}`);
         assert(vm.runInContext('NavigationState.currentPage', sandbox) === 'stages', 'NavigationState.currentPage must be stages');
         assert(vm.runInContext('NavigationState.currentEventId', sandbox) === eventId, 'NavigationState.currentEventId must come from the query string');
 
+        // Clean route parser
+        const parsedRoutes = JSON.parse(vm.runInContext(`JSON.stringify({
+            home: parseCleanRoute('/'),
+            index: parseCleanRoute('/index.html'),
+            events: parseCleanRoute('/events/'),
+            event: parseCleanRoute('/events/${ids.singleEventId}/'),
+            stage: parseCleanRoute('/events/${ids.singleEventId}/${ids.singleStageId}/'),
+            battle: parseCleanRoute('/events/${ids.multiEventId}/${ids.multiStageId}/${ids.multiBattleId}/'),
+            dcManual: parseCleanRoute('/damage-calculator/'),
+            dcBench: parseCleanRoute('/damage-calculator/benchmarks/'),
+            legacy: parseCleanRoute('/events.html'),
+            unknown: parseCleanRoute('/nope/'),
+        })`, sandbox));
+        assert(parsedRoutes.home.page === 'home' && parsedRoutes.index.page === 'home', 'root and /index.html must parse as home');
+        assert(parsedRoutes.events.page === 'events', 'events clean route');
+        assert(parsedRoutes.event.page === 'stages' && parsedRoutes.event.params.event === ids.singleEventId, 'event clean route');
+        assert(parsedRoutes.stage.page === 'battles' && parsedRoutes.stage.stageRoute === true
+            && parsedRoutes.stage.params.event === ids.singleEventId && parsedRoutes.stage.params.stage === ids.singleStageId,
+            'stage clean route');
+        assert(parsedRoutes.battle.page === 'enemies' && parsedRoutes.battle.params.battle === ids.multiBattleId,
+            'battle clean route');
+        assert(parsedRoutes.dcManual.page === 'damage-calculator' && parsedRoutes.dcManual.params.mode === 'manual', 'manual DC clean route');
+        assert(parsedRoutes.dcBench.page === 'damage-calculator' && parsedRoutes.dcBench.params.mode === 'benchmarks', 'benchmark DC clean route');
+        assert(parsedRoutes.legacy === null && parsedRoutes.unknown === null, 'legacy/unknown paths must not parse as clean routes');
+
+        // Clean route resolution: single-battle stage route resolves to the enemies view
+        sandbox.location = { pathname: `/events/${ids.singleEventId}/${ids.singleStageId}/`, search: '', href: '', assign: url => assigned.push(url) };
+        const singleStageRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(singleStageRoute.page === 'enemies' && singleStageRoute.params.event === ids.singleEventId
+            && singleStageRoute.params.stage === ids.singleStageId
+            && String(singleStageRoute.params.battle) === ids.singleBattleId,
+            `single-battle stage route must resolve to enemies, got ${JSON.stringify(singleStageRoute)}`);
+
+        // mode=damage on a clean stage URL is preserved for the My Damage view
+        sandbox.location = {
+            pathname: `/events/${ids.singleEventId}/${ids.singleStageId}/`,
+            search: '?phase=P1&mode=damage', href: '', assign: url => assigned.push(url),
+        };
+        const damageRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(damageRoute.page === 'enemies' && damageRoute.params.mode === 'damage',
+            `mode=damage must be preserved on clean routes, got ${JSON.stringify(damageRoute)}`);
+
+        // Explicit battle segment on a single-battle stage canonicalizes to the stage URL
+        sandbox.location = {
+            pathname: `/events/${ids.singleEventId}/${ids.singleStageId}/${ids.singleBattleId}/`,
+            search: '?phase=P1', href: '', assign: url => assigned.push(url),
+        };
+        const explicitSingleRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(explicitSingleRoute.page === 'enemies'
+            && explicitSingleRoute.canonicalUrl === `/events/${ids.singleEventId}/${ids.singleStageId}/?phase=P1`,
+            `single-battle explicit battle URL must canonicalize to stage URL, got ${JSON.stringify(explicitSingleRoute)}`);
+
+        // Multi-battle stage route stays on the battles view; explicit battle route opens enemies
+        sandbox.location = { pathname: `/events/${ids.multiEventId}/${ids.multiStageId}/`, search: '', href: '', assign: url => assigned.push(url) };
+        const multiStageRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(multiStageRoute.page === 'battles' && multiStageRoute.stageRoute === true,
+            `multi-battle stage route must stay battles, got ${JSON.stringify(multiStageRoute)}`);
+        sandbox.location = {
+            pathname: `/events/${ids.multiEventId}/${ids.multiStageId}/${ids.multiBattleId}/`,
+            search: '?phase=P1', href: '', assign: url => assigned.push(url),
+        };
+        const multiBattleRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(multiBattleRoute.page === 'enemies' && multiBattleRoute.params.battle === ids.multiBattleId
+            && multiBattleRoute.canonicalUrl === null,
+            `multi-battle battle route must stay enemies, got ${JSON.stringify(multiBattleRoute)}`);
+
+        // Legacy .html URLs still fall back to body[data-page] + query string
+        vm.runInContext(`document.body.dataset.page = 'damage-calculator';`, sandbox);
+        sandbox.location = { pathname: '/damage-calculator.html', search: '?mode=benchmarks', href: '', assign: url => assigned.push(url) };
+        const legacyRoute = JSON.parse(vm.runInContext('JSON.stringify(resolveCurrentRoute())', sandbox));
+        assert(legacyRoute.clean === false && legacyRoute.page === 'damage-calculator' && legacyRoute.params.mode === 'benchmarks',
+            `legacy .html fallback must keep working, got ${JSON.stringify(legacyRoute)}`);
+
+        // Clean /events/ path takes precedence over body[data-page] and renders the events page
+        vm.runInContext(`document.body.dataset.page = 'home';`, sandbox);
+        sandbox.location = { pathname: '/events/', search: '', href: '', assign: url => assigned.push(url) };
+        vm.runInContext('bootstrapPage()', sandbox);
+        page = content.children[0];
+        assert(!!(page.children || []).find(child => child.id === 'events-grid'),
+            'clean /events/ must override body[data-page] and render the events grid');
+
         // Missing data → friendly fallback with a link back home
         vm.runInContext(`document.body.dataset.page = 'enemies';`, sandbox);
-        sandbox.location.search = '?event=does-not-exist&stage=nope&battle=nope';
+        sandbox.location = { pathname: '/enemies.html', search: '?event=does-not-exist&stage=nope&battle=nope', href: '', assign: url => assigned.push(url) };
         vm.runInContext('bootstrapPage()', sandbox);
         page = content.children[0];
         assert(!!findByClass(page, 'page-error'), 'invalid URL must render a page-error fallback');
@@ -1029,6 +1218,453 @@ check('navigation: multi-page URLs, query parsing and bootstrap render', () => {
     }
 });
 
-console.log(failures === 0 ? '\nALL DAMAGE PAGE TESTS PASSED' : `\n${failures} TEST(S) FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+check('assets: nested clean routes build root-relative event and enemy image URLs', () => {
+    const helper = JSON.parse(vm.runInContext(`JSON.stringify({
+        event: toRootRelativeAssetPath('images/events/1722.webp'),
+        enemy: toRootRelativeAssetPath('images/enemies/card_1031430_thumb.webp'),
+        alreadyRoot: toRootRelativeAssetPath('/images/types/ex_int.webp'),
+        external: toRootRelativeAssetPath('https://cdn.example.com/a.webp'),
+        empty: toRootRelativeAssetPath(''),
+    })`, sandbox));
+    assert(helper.event === '/images/events/1722.webp', `event asset path: ${helper.event}`);
+    assert(helper.enemy === '/images/enemies/card_1031430_thumb.webp', `enemy asset path: ${helper.enemy}`);
+    assert(helper.alreadyRoot === '/images/types/ex_int.webp', `root-relative unchanged: ${helper.alreadyRoot}`);
+    assert(helper.external === 'https://cdn.example.com/a.webp', `external URL unchanged: ${helper.external}`);
+    assert(helper.empty === '', `empty path unchanged: "${helper.empty}"`);
+
+    const enemySrcs = JSON.parse(vm.runInContext(`
+        (() => {
+            const event = gameData.events[0];
+            const stage = event.stages[0];
+            const enemy = getStageBattles(stage)[0].phases[0].enemies[0];
+            const container = createEnemyImageContainer(enemy);
+            return JSON.stringify(container.children.map(child => child.src));
+        })()
+    `, sandbox));
+    assert(enemySrcs.length >= 3 && enemySrcs.every(src => String(src).startsWith('/images/')),
+        `enemy image container must use root-relative /images/ URLs, got ${JSON.stringify(enemySrcs)}`);
+});
+
+check('damage mode: initial My Damage mode renders character inputs and exposes damage results', () => {
+    const root = makeEl('div');
+    root.id = 'initial-damage-mode-test';
+    documentStub.body.appendChild(root);
+    const state = JSON.parse(vm.runInContext(`
+        (() => {
+            const container = document.getElementById('initial-damage-mode-test');
+            const sections = createPhaseDamageCalculator(container, null, 'damage');
+            return JSON.stringify({
+                mode: AppConfig.getMode(),
+                charDisplay: sections.charInputsSection.style.display,
+                damageDisplay: sections.damageResultsSection.style.display,
+                damageActive: container.querySelector('.mode-damage').classList.contains('active'),
+                atkActive: container.querySelector('.mode-atk').classList.contains('active'),
+            });
+        })()
+    `, sandbox));
+    assert(state.mode === 'damage' && state.charDisplay === 'block' && state.damageDisplay === 'block'
+        && state.damageActive === true && state.atkActive === false,
+        `initial My Damage mode not applied: ${JSON.stringify(state)}`);
+    vm.runInContext(`AppConfig.setMode('atk');`, sandbox);
+});
+
+let dcStateRootSeq = 0;
+
+function resetDcStateEnvironment(search = '', pathname = '/damage-calculator/') {
+    sessionStorageMap.clear();
+    vm.runInContext(`
+        damageCalculatorSession.mode = 'manual';
+        damageCalculatorSession.benchmarkSection = null;
+        damageCalculatorSession.benchmarkInputs = {};
+        damageCalculatorSession.benchmarkDefeated = {};
+        AppConfig.clearLiveTimers();
+    `, sandbox);
+    const replaced = [];
+    const initialHistoryState = { dokkanScrollEntry: true, marker: 'dc-state' };
+    sandbox.location = { pathname, search, origin: 'https://dokkan.test' };
+    sandbox.history = {
+        state: initialHistoryState,
+        replaceState(state, title, url) {
+            this.state = state;
+            replaced.push({ state, title, url });
+        },
+    };
+    return { replaced, initialHistoryState };
+}
+
+function renderDcStatePage(initialMode = 'manual') {
+    const id = `dc-state-root-${++dcStateRootSeq}`;
+    const root = makeEl('div');
+    root.id = id;
+    documentStub.body.appendChild(root);
+    vm.runInContext(`showDamageCalculatorPage(document.getElementById('${id}'), ${JSON.stringify(initialMode)});`, sandbox);
+    return root;
+}
+
+check('dc state: codec encodes only non-default valid fields and sanitizes/clamps input', () => {
+    const data = JSON.parse(vm.runInContext(`JSON.stringify({
+        defaults: encodeState({}),
+        encoded: encodeState({
+            enemy_atk: 1500000,
+            def_lower: 30,
+            def_ignore: 0,
+            crit: true,
+            char_type: 'phy',
+            char_class: 'extreme',
+            char_defense: 45000,
+            char_damage_reduction: 20,
+            char_type_boost: 10,
+            char_stacked_def: 15,
+            char_passive_guard: true,
+        }),
+        decoded: decodeState('?v=1&enemy_atk=1500000&def_lower=150&def_ignore=-20&crit=1&char_type=phy&char_class=extreme&char_defense=45000&char_damage_reduction=999&char_type_boost=99&char_stacked_def=-5&char_passive_guard=1'),
+        invalid: decodeState('?char_type=WAT&char_class=wat&enemy_atk=abc&crit=0&char_passive_guard=maybe'),
+        versionOnly: encodeState(decodeState('?v=1')),
+        hasState: hasStateParams('?enemy_atk=5'),
+        hasVersion: hasStateParams('?v=1'),
+        noState: hasStateParams('?section=top'),
+    })`, sandbox));
+    assert(data.defaults === '', `defaults must encode to empty query, got "${data.defaults}"`);
+    assert(data.encoded === '?v=1&enemy_atk=1500000&def_lower=30&crit=1&char_type=PHY&char_class=Extreme&char_defense=45000&char_damage_reduction=20&char_type_boost=10&char_stacked_def=15&char_passive_guard=1',
+        `encoded query mismatch: ${data.encoded}`);
+    assert(data.decoded.def_lower === 100 && data.decoded.def_ignore === 0
+        && data.decoded.char_damage_reduction === 100 && data.decoded.char_type_boost === 50
+        && data.decoded.char_stacked_def === 0,
+        `decoded clamps mismatch: ${JSON.stringify(data.decoded)}`);
+    assert(data.decoded.char_type === 'PHY' && data.decoded.char_class === 'Extreme'
+        && data.decoded.crit === true && data.decoded.char_passive_guard === true,
+        `decoded enums/booleans mismatch: ${JSON.stringify(data.decoded)}`);
+    assert(data.invalid.char_type === 'STR' && data.invalid.char_class === 'Super'
+        && data.invalid.enemy_atk === 0 && data.invalid.crit === false
+        && data.invalid.char_passive_guard === false,
+        `invalid values must fall back to defaults: ${JSON.stringify(data.invalid)}`);
+    assert(data.versionOnly === '', 'v=1 alone must normalize to defaults/empty query');
+    assert(data.hasState === true && data.hasVersion === true && data.noState === false,
+        `hasStateParams mismatch: ${JSON.stringify(data)}`);
+});
+
+check('dc state: shared query overrides old session, saves snapshot and normalizes URL preserving history.state', () => {
+    const { replaced, initialHistoryState } = resetDcStateEnvironment(
+        '?v=1&enemy_atk=1500000&def_lower=25&crit=1&char_type=TEQ&char_class=Extreme&char_defense=45000&char_passive_guard=1'
+    );
+    sessionStorageMap.set('dcEnemy_enemy_atk', '999');
+    sessionStorageMap.set('dcEnemy_enemy_crit', '__false__');
+    sessionStorageMap.set('charInput_char_type', 'AGL');
+    sessionStorageMap.set('charInput_char_class', 'Super');
+    sessionStorageMap.set('charInput_char_defense', '11111');
+    sessionStorageMap.set('charInput_char_damage_reduction', '77');
+    sessionStorageMap.set('charInput_char_stacked_def', '88');
+
+    const root = renderDcStatePage();
+    assert(replaced.length === 1, `expected one URL normalization, got ${JSON.stringify(replaced)}`);
+    assert(replaced[0].url === '/damage-calculator/?v=1&enemy_atk=1500000&def_lower=25&crit=1&char_type=TEQ&char_class=Extreme&char_defense=45000&char_passive_guard=1',
+        `normalized URL mismatch: ${replaced[0].url}`);
+    assert(replaced[0].state && replaced[0].state.marker === initialHistoryState.marker
+        && replaced[0].state.dokkanScrollEntry === true,
+        `history.state must be preserved: ${JSON.stringify(replaced[0].state)}`);
+
+    assert(sessionStorageMap.get('dcEnemy_enemy_atk') === '1500000', 'query state must be saved in sessionStorage');
+    assert(sessionStorageMap.get('dcEnemy_enemy_def_lower') === '25', 'def_lower must be saved');
+    assert(sessionStorageMap.get('dcEnemy_enemy_crit') === '__true__', 'crit must be saved');
+    assert(sessionStorageMap.get('charInput_char_type') === 'TEQ', 'char_type must be saved');
+    assert(sessionStorageMap.get('charInput_char_class') === 'Extreme', 'char_class must be saved');
+    assert(sessionStorageMap.get('charInput_char_defense') === '45000', 'char_defense must be saved');
+    assert(sessionStorageMap.get('charInput_char_damage_reduction') === '0',
+        `omitted query fields must reset to defaults, got ${sessionStorageMap.get('charInput_char_damage_reduction')}`);
+    assert(sessionStorageMap.get('charInput_char_stacked_def') === '0',
+        `omitted query fields must not inherit old session, got ${sessionStorageMap.get('charInput_char_stacked_def')}`);
+    assert(sessionStorageMap.get('charInput_char_passive_guard') === '__true__', 'passive guard must be saved');
+
+    assert(root.querySelector('#dc_enemy_atk').value === '1,500,000', 'ATK input must reflect query state');
+    assert(root.querySelector('#dc_enemy_crit').checked === true, 'crit input must reflect query state');
+    assert(root.querySelector('#dc_enemy_def_lower').value === '25', 'DEF lowering input must reflect query state');
+    assert(root.querySelector('#char_type').value === 'TEQ', 'character type must reflect query state');
+    assert(root.querySelector('#char_class').value === 'Extreme', 'character class must reflect query state');
+    assert(root.querySelector('#char_defense').value === '45,000', 'character DEF must reflect query state');
+    assert(root.querySelector('#char_damage_reduction').value === '', 'default character DR must be empty/default');
+    assert(root.querySelector('#char_passive_guard').checked === true, 'passive guard must reflect query state');
+});
+
+check('dc state: no state params restores sessionStorage without altering the URL', () => {
+    const { replaced } = resetDcStateEnvironment('');
+    sessionStorageMap.set('dcEnemy_enemy_atk', '777000');
+    sessionStorageMap.set('dcEnemy_enemy_def_lower', '40');
+    sessionStorageMap.set('dcEnemy_enemy_def_ignore', '15');
+    sessionStorageMap.set('dcEnemy_enemy_crit', '__true__');
+    sessionStorageMap.set('charInput_char_type', 'INT');
+    sessionStorageMap.set('charInput_char_class', 'Extreme');
+    sessionStorageMap.set('charInput_char_defense', '32000');
+    sessionStorageMap.set('charInput_char_damage_reduction', '10');
+    sessionStorageMap.set('charInput_char_type_def_boost', '5');
+    sessionStorageMap.set('charInput_char_stacked_def', '20');
+    sessionStorageMap.set('charInput_char_passive_guard', '__true__');
+
+    const root = renderDcStatePage();
+    assert(replaced.length === 0, `restoring without query must not alter URL, got ${JSON.stringify(replaced)}`);
+    assert(root.querySelector('#dc_enemy_atk').value === '777,000', 'session ATK not restored');
+    assert(root.querySelector('#dc_enemy_def_lower').value === '40', 'session def_lower not restored');
+    assert(root.querySelector('#dc_enemy_def_ignore').value === '15', 'session def_ignore not restored');
+    assert(root.querySelector('#dc_enemy_crit').checked === true, 'session crit not restored');
+    assert(root.querySelector('#char_type').value === 'INT', 'session char_type not restored');
+    assert(root.querySelector('#char_class').value === 'Extreme', 'session char_class not restored');
+    assert(root.querySelector('#char_defense').value === '32,000', 'session char_defense not restored');
+    assert(root.querySelector('#char_damage_reduction').value === '10', 'session char_dr not restored');
+    assert(root.querySelector('#char_type_def_boost').value === '5', 'session type boost not restored');
+    assert(root.querySelector('#char_stacked_def').value === '20', 'session stacked DEF not restored');
+    assert(root.querySelector('#char_passive_guard').checked === true, 'session passive guard not restored');
+});
+
+check('dc state: live edits persist immediately and debounce URL replaceState', () => {
+    const { replaced } = resetDcStateEnvironment('');
+    const root = renderDcStatePage();
+    const originalSetTimeout = sandbox.setTimeout;
+    const originalClearTimeout = sandbox.clearTimeout;
+    const timers = [];
+    sandbox.setTimeout = (fn, delay) => {
+        timers.push({ fn, delay });
+        return timers.length;
+    };
+    sandbox.clearTimeout = () => {};
+    try {
+        const atkInput = root.querySelector('#dc_enemy_atk');
+        atkInput.value = '2500000';
+        atkInput.dispatchEvent(new EventCtor('input'));
+        assert(atkInput.value === '2,500,000', `thousands formatting changed: ${atkInput.value}`);
+        assert(sessionStorageMap.get('dcEnemy_enemy_atk') === '2500000',
+            `live edit must persist immediately, got ${sessionStorageMap.get('dcEnemy_enemy_atk')}`);
+        assert(replaced.length === 0, 'URL update must be debounced');
+        assert(timers.length >= 1, 'debounced URL timer was not scheduled');
+        const delay = timers[timers.length - 1].delay;
+        assert(delay >= 250 && delay <= 300, `debounce delay must be 250-300ms, got ${delay}`);
+        timers[timers.length - 1].fn();
+        assert(replaced.length === 1, `expected one URL update after debounce, got ${replaced.length}`);
+        assert(replaced[0].url === '/damage-calculator/?v=1&enemy_atk=2500000',
+            `debounced URL mismatch: ${replaced[0].url}`);
+
+        const charType = root.querySelector('#char_type');
+        charType.value = 'PHY';
+        charType.dispatchEvent(new EventCtor('change'));
+        assert(sessionStorageMap.get('charInput_char_type') === 'PHY', 'character edit must persist immediately');
+        assert(replaced.length === 1, 'second edit must wait for debounce');
+        const pending = timers[timers.length - 1];
+        pending.fn();
+        assert(replaced.length === 2, `expected second URL update, got ${replaced.length}`);
+        assert(replaced[1].url === '/damage-calculator/?v=1&enemy_atk=2500000&char_type=PHY',
+            `second debounced URL mismatch: ${replaced[1].url}`);
+    } finally {
+        sandbox.setTimeout = originalSetTimeout;
+        sandbox.clearTimeout = originalClearTimeout;
+        vm.runInContext('AppConfig.clearLiveTimers();', sandbox);
+    }
+});
+
+check('dc state: Reset restores defaults, updates sessionStorage and clears query to base path', () => {
+    const { replaced, initialHistoryState } = resetDcStateEnvironment(
+        '?v=1&enemy_atk=1500000&def_lower=25&crit=1&char_type=TEQ&char_class=Extreme&char_defense=45000&char_damage_reduction=30&char_type_boost=10&char_stacked_def=15&char_passive_guard=1'
+    );
+    const root = renderDcStatePage();
+    const resetBtn = findByClass(root, 'dc-reset-btn');
+    assert(!!resetBtn && resetBtn.textContent === 'Reset', 'Reset button missing');
+    assert(replaced.length === 1, 'initial query normalization expected before reset');
+    resetBtn.dispatchEvent(new EventCtor('click'));
+
+    const last = replaced[replaced.length - 1];
+    assert(last.url === '/damage-calculator/', `Reset must clear query to base path, got ${last.url}`);
+    assert(last.state && last.state.marker === initialHistoryState.marker && last.state.dokkanScrollEntry === true,
+        `Reset must preserve history.state, got ${JSON.stringify(last.state)}`);
+
+    assert(sessionStorageMap.get('dcEnemy_enemy_atk') === '0', 'Reset ATK storage');
+    assert(sessionStorageMap.get('dcEnemy_enemy_def_lower') === '0', 'Reset def_lower storage');
+    assert(sessionStorageMap.get('dcEnemy_enemy_def_ignore') === '0', 'Reset def_ignore storage');
+    assert(sessionStorageMap.get('dcEnemy_enemy_crit') === '__false__', 'Reset crit storage');
+    assert(sessionStorageMap.get('charInput_char_type') === 'STR', 'Reset char_type storage');
+    assert(sessionStorageMap.get('charInput_char_class') === 'Super', 'Reset char_class storage');
+    assert(sessionStorageMap.get('charInput_char_defense') === '0', 'Reset char_defense storage');
+    assert(sessionStorageMap.get('charInput_char_damage_reduction') === '0', 'Reset char_dr storage');
+    assert(sessionStorageMap.get('charInput_char_type_def_boost') === '0', 'Reset type boost storage');
+    assert(sessionStorageMap.get('charInput_char_stacked_def') === '0', 'Reset stacked DEF storage');
+    assert(sessionStorageMap.get('charInput_char_passive_guard') === '__false__', 'Reset passive guard storage');
+
+    assert(root.querySelector('#dc_enemy_atk').value === '', 'Reset ATK input');
+    assert(root.querySelector('#dc_enemy_def_lower').value === '', 'Reset def_lower input');
+    assert(root.querySelector('#dc_enemy_crit').checked === false, 'Reset crit input');
+    assert(root.querySelector('#char_type').value === 'STR', 'Reset char_type input');
+    assert(root.querySelector('#char_class').value === 'Super', 'Reset char_class input');
+    assert(root.querySelector('#char_defense').value === '', 'Reset char_defense input');
+    assert(root.querySelector('#char_damage_reduction').value === '', 'Reset char_damage_reduction input');
+    assert(root.querySelector('#char_type_def_boost').value === '', 'Reset char_type_def_boost input');
+    assert(root.querySelector('#char_stacked_def').value === '', 'Reset char_stacked_def input');
+    assert(root.querySelector('#char_passive_guard').checked === false, 'Reset passive guard input');
+});
+
+check('dc state: benchmarks support section/boss query params and replaceState on tab changes', () => {
+    const topPhaseId = vm.runInContext('String(getHighestDamageBosses()[0].phase.id)', sandbox);
+    const { replaced, initialHistoryState } = resetDcStateEnvironment(
+        `?section=top&boss=${topPhaseId}`,
+        '/damage-calculator/benchmarks/'
+    );
+    const root = renderDcStatePage('benchmarks');
+    assert(replaced.length === 0, 'initial benchmark URL should not be rewritten');
+    assert(vm.runInContext('damageCalculatorSession.benchmarkSection', sandbox) === 'top',
+        'section query must be applied to benchmark session');
+
+    const tabs = childrenByClass(findByClass(root, 'dc-subtabs'), 'dc-subtab');
+    assert(tabs.length === 2 && tabs[1].classList.contains('active'),
+        'section=top must activate the Highest Damage Bosses tab');
+    const cards = findByClass(root, 'dc-recent-grid').children;
+    const target = cards.find(card => card.classList.contains('dc-boss-target'));
+    assert(!!target && String(target.dataset.phaseId) === topPhaseId,
+        `boss query must mark the matching card, got ${target && target.dataset.phaseId}`);
+    assert(!findByClass(root, 'dc-reset-btn')
+        || findByClass(root, 'dc-reset-btn').style.display === 'none',
+        'Reset button should be hidden in benchmarks mode');
+
+    tabs[0].dispatchEvent(new EventCtor('click'));
+    assert(replaced.length === 1, `tab change must replaceState once, got ${replaced.length}`);
+    assert(replaced[0].url === '/damage-calculator/benchmarks/?section=recent',
+        `recent tab URL mismatch: ${replaced[0].url}`);
+    assert(replaced[0].state && replaced[0].state.marker === initialHistoryState.marker,
+        'tab change must preserve history.state');
+    assert(tabs[0].classList.contains('active'), 'recent tab must become active');
+    const recentCards = findByClass(root, 'dc-recent-grid').children;
+    assert(recentCards.length > 0 && recentCards.every(card => !card.classList.contains('dc-boss-target')),
+        'changing tab must clear the boss target');
+
+    tabs[1].dispatchEvent(new EventCtor('click'));
+    assert(replaced.length === 2, `second tab change must replaceState again, got ${replaced.length}`);
+    assert(replaced[1].url === '/damage-calculator/benchmarks/?section=top',
+        `top tab URL mismatch: ${replaced[1].url}`);
+
+    const modeButtons = childrenByClass(findByClass(root, 'dc-mode-bar'), 'dc-mode-choice');
+    modeButtons[0].dispatchEvent(new EventCtor('click'));
+    assert(replaced[replaced.length - 1].url === '/damage-calculator/',
+        `switching back to manual must use a clean URL, got ${replaced[replaced.length - 1].url}`);
+});
+
+queueShareCheck('share: Damage Calculator shares immediate latest state via Web Share API', async () => {
+    const { replaced } = resetDcStateEnvironment('');
+    const root = renderDcStatePage();
+    const originalNavigator = sandbox.navigator;
+    const shared = [];
+    sandbox.navigator = {
+        share: async payload => { shared.push(payload); },
+        clipboard: { writeText: async () => { throw new Error('clipboard must not be used when share succeeds'); } },
+    };
+    try {
+        const atkInput = root.querySelector('#dc_enemy_atk');
+        atkInput.value = '2500000';
+        atkInput.dispatchEvent(new EventCtor('input'));
+        const shareBtn = findByClass(root, 'dc-share-btn');
+        assert(!!shareBtn && shareBtn.textContent === 'Share result', 'Share result button missing');
+        shareBtn.dispatchEvent(new EventCtor('click'));
+        await new Promise(resolve => setImmediate(resolve));
+
+        assert(shared.length === 1, `navigator.share must be called once, got ${shared.length}`);
+        assert(shared[0].url === 'https://dokkan.test/damage-calculator/?v=1&enemy_atk=2500000',
+            `shared URL mismatch: ${shared[0].url}`);
+        assert(Boolean(shared[0].title) && Boolean(shared[0].text), 'share payload must include title and text');
+        assert(shareBtn.textContent === 'Shared!', `share feedback mismatch: ${shareBtn.textContent}`);
+        assert(replaced[replaced.length - 1].url === '/damage-calculator/?v=1&enemy_atk=2500000',
+            'Share must sync the current URL immediately without waiting for the debounce');
+    } finally {
+        sandbox.navigator = originalNavigator;
+    }
+});
+
+queueShareCheck('share: Damage Calculator falls back to clipboard with Copied! feedback', async () => {
+    const { replaced } = resetDcStateEnvironment('');
+    const root = renderDcStatePage();
+    const originalNavigator = sandbox.navigator;
+    const copied = [];
+    sandbox.navigator = {
+        share: async () => {
+            const error = new Error('share unavailable');
+            error.name = 'NotAllowedError';
+            throw error;
+        },
+        clipboard: { writeText: async url => { copied.push(url); } },
+    };
+    try {
+        const atkInput = root.querySelector('#dc_enemy_atk');
+        atkInput.value = '1250000';
+        atkInput.dispatchEvent(new EventCtor('input'));
+        const shareBtn = findByClass(root, 'dc-share-btn');
+        shareBtn.dispatchEvent(new EventCtor('click'));
+        await new Promise(resolve => setImmediate(resolve));
+        await new Promise(resolve => setImmediate(resolve));
+
+        assert(copied.length === 1 && copied[0] === 'https://dokkan.test/damage-calculator/?v=1&enemy_atk=1250000',
+            `clipboard URL mismatch: ${JSON.stringify(copied)}`);
+        assert(shareBtn.textContent === 'Copied!', `clipboard feedback mismatch: ${shareBtn.textContent}`);
+        assert(replaced[replaced.length - 1].url === '/damage-calculator/?v=1&enemy_atk=1250000',
+            'fallback share must still sync the latest state URL immediately');
+    } finally {
+        sandbox.navigator = originalNavigator;
+    }
+});
+
+queueShareCheck('share: enemies My Damage shares clean phase URL with phase and mode=damage', async () => {
+    resetDcStateEnvironment('');
+    const ids = JSON.parse(vm.runInContext(`JSON.stringify((() => {
+        const event = gameData.events[0];
+        const stage = event.stages[0];
+        const battles = Array.isArray(stage.battles) && stage.battles.length
+            ? stage.battles
+            : [{ id: stage.id, phases: stage.phases || [] }];
+        const battle = battles[0];
+        const phase = battle.phases[0];
+        return {
+            eventId: String(event.id),
+            stageId: String(stage.id),
+            battleId: String(battle.id),
+            phaseId: String(phase.id),
+        };
+    })())`, sandbox));
+    const rootId = `enemy-share-root-${++dcStateRootSeq}`;
+    const root = makeEl('div');
+    root.id = rootId;
+    documentStub.body.appendChild(root);
+    const originalNavigator = sandbox.navigator;
+    const shared = [];
+    sandbox.navigator = {
+        share: async payload => { shared.push(payload); },
+        clipboard: { writeText: async () => {} },
+    };
+    try {
+        vm.runInContext(
+            `showEnemiesPage(document.getElementById('${rootId}'), '${ids.eventId}', '${ids.stageId}', '${ids.battleId}', '${ids.phaseId}', { mode: 'damage' })`,
+            sandbox
+        );
+        const shareBtn = findByClass(root, 'phase-share-btn');
+        assert(!!shareBtn && shareBtn.style.display !== 'none', 'My Damage Share result button missing or hidden');
+        const atkBtn = findByClass(root, 'mode-atk');
+        const dmgBtn = findByClass(root, 'mode-damage');
+        assert(!!atkBtn && !!dmgBtn, 'phase mode buttons missing');
+        atkBtn.dispatchEvent(new EventCtor('click'));
+        assert(shareBtn.style.display === 'none', 'Share result must hide in Enemy ATK mode');
+        dmgBtn.dispatchEvent(new EventCtor('click'));
+        assert(shareBtn.style.display !== 'none', 'Share result must show in My Damage mode');
+
+        shareBtn.dispatchEvent(new EventCtor('click'));
+        await new Promise(resolve => setImmediate(resolve));
+        const expectedPath = vm.runInContext(
+            `buildPageUrl('enemies', '${ids.eventId}', '${ids.stageId}', '${ids.battleId}', '${ids.phaseId}', { mode: 'damage' })`,
+            sandbox
+        );
+        assert(shared.length === 1, `navigator.share must be called once, got ${shared.length}`);
+        assert(shared[0].url === `https://dokkan.test${expectedPath}`,
+            `enemy share URL mismatch: ${shared[0].url} (expected ${expectedPath})`);
+        assert(!shared[0].url.includes('.html'), 'enemy share URL must not contain .html');
+        assert(shared[0].url.includes(`?phase=${ids.phaseId}&mode=damage`),
+            `enemy share URL must include phase and mode=damage: ${shared[0].url}`);
+        assert(shareBtn.textContent === 'Shared!', `enemy share feedback mismatch: ${shareBtn.textContent}`);
+    } finally {
+        sandbox.navigator = originalNavigator;
+    }
+});
+
+Promise.all(pendingChecks).then(() => {
+    console.log(failures === 0 ? '\nALL DAMAGE PAGE TESTS PASSED' : `\n${failures} TEST(S) FAILED`);
+    process.exit(failures === 0 ? 0 : 1);
+});
 

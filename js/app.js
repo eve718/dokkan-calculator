@@ -1,18 +1,19 @@
 /**
  * Application bootstrap (multi-page app).
  *
- * Every HTML page loads the same script chain and declares which page it is
- * via `<body data-page="...">`:
- *   index.html             → home              (landing: Browse events / Damage Calculator)
- *   events.html            → events            (event list)
- *   stages.html            → stages            (?event=ID)
- *   battles.html           → battles           (?event=ID&stage=ID)
- *   enemies.html           → enemies           (?event=ID&stage=ID&battle=ID[&phase=ID])
- *   damage-calculator.html → damage-calculator (?mode=manual|benchmarks)
+ * Clean public routes (trailing slash canonical):
+ *   /                               → home
+ *   /events/                        → events            (event list)
+ *   /events/<eventId>/              → stages            (event stages)
+ *   /events/<eventId>/<stageId>/    → battles / enemies (single-battle stage opens enemies)
+ *   /events/<eventId>/<stageId>/<battleId>/ → enemies   (multi-battle)
+ *   /damage-calculator/             → damage-calculator (manual)
+ *   /damage-calculator/benchmarks/  → damage-calculator (benchmarks)
  *
- * The query string identifies the selected event/stage/battle/phase, so every
- * page is linkable and survives a reload. Navigation between pages is a normal
- * browser navigation via navigation.js (`buildPageUrl` / `navigateTo`).
+ * The query string only carries UI state (`phase`, `mode=damage`, …). Legacy
+ * `.html` pages still resolve through `body[data-page]` + query string as a
+ * transition fallback. Navigation between pages is a normal browser navigation
+ * via navigation.js (`buildPageUrl` / `navigateTo`).
  */
 
 const PAGE_NAMES = ['home', 'events', 'stages', 'battles', 'enemies', 'damage-calculator'];
@@ -395,6 +396,126 @@ function getCurrentPageName() {
     return 'home';
 }
 
+/** Decode a single pathname segment without throwing on malformed URLs. */
+function decodeRouteSegment(segment) {
+    try { return decodeURIComponent(segment); } catch (error) { return segment; }
+}
+
+/**
+ * Parse a clean public pathname into a page descriptor.
+ * Returns null for legacy `.html` pages / unknown paths so the caller can fall
+ * back to `body[data-page]` + query string.
+ *
+ * @param {string} pathname
+ * @returns {{page: string, params: Object, clean: boolean, stageRoute?: boolean}|null}
+ */
+function parseCleanRoute(pathname) {
+    if (typeof pathname !== 'string' || !pathname) return null;
+    let path = pathname.split('?')[0].split('#')[0];
+    path = path.replace(/\/index\.html$/i, '/');
+    if (path === '/' || path === '') return { page: 'home', params: {}, clean: true };
+    if (!path.startsWith('/')) return null;
+
+    const segments = path.split('/').filter(Boolean).map(decodeRouteSegment);
+    if (!segments.length) return { page: 'home', params: {}, clean: true };
+
+    if (segments[0] === 'events') {
+        if (segments.length === 1) return { page: 'events', params: {}, clean: true };
+        if (segments.length === 2) {
+            return { page: 'stages', params: { event: segments[1] }, clean: true };
+        }
+        if (segments.length === 3) {
+            return {
+                page: 'battles',
+                params: { event: segments[1], stage: segments[2] },
+                clean: true,
+                stageRoute: true,
+            };
+        }
+        if (segments.length === 4) {
+            return {
+                page: 'enemies',
+                params: { event: segments[1], stage: segments[2], battle: segments[3] },
+                clean: true,
+            };
+        }
+        return null;
+    }
+
+    if (segments[0] === 'damage-calculator') {
+        if (segments.length === 1) {
+            return { page: 'damage-calculator', params: { mode: 'manual' }, clean: true };
+        }
+        if (segments.length === 2 && segments[1] === 'benchmarks') {
+            return { page: 'damage-calculator', params: { mode: 'benchmarks' }, clean: true };
+        }
+        return null;
+    }
+
+    return null;
+}
+
+/**
+ * Resolve the current route from the browser URL. Clean pathnames take
+ * precedence; legacy `.html` pages keep working through body[data-page] + query.
+ * Single-battle stage routes resolve directly to the enemies view; an explicit
+ * single-battle segment is canonicalized back to the stage URL.
+ */
+function resolveCurrentRoute() {
+    const loc = (typeof window !== 'undefined' && window.location) ? window.location : {};
+    const pathname = loc.pathname;
+    const search = loc.search || '';
+    const queryParams = parseQueryString(search);
+    const clean = parseCleanRoute(pathname);
+
+    if (!clean) {
+        return {
+            page: getCurrentPageName(),
+            params: queryParams,
+            clean: false,
+            stageRoute: false,
+            canonicalUrl: null,
+        };
+    }
+
+    const params = {};
+    Object.keys(queryParams).forEach(key => {
+        // Path identity is authoritative on clean routes.
+        if (key === 'event' || key === 'stage' || key === 'battle') return;
+        params[key] = queryParams[key];
+    });
+    Object.assign(params, clean.params);
+
+    const route = {
+        page: clean.page,
+        params,
+        clean: true,
+        stageRoute: !!clean.stageRoute,
+        canonicalUrl: null,
+    };
+
+    if (route.stageRoute) {
+        const stage = findStageForRoute(params.event, params.stage);
+        const battles = stage ? getStageBattles(stage) : [];
+        if (battles.length === 1) {
+            // Single-battle stages show their phase/enemy view at the stage URL.
+            route.page = 'enemies';
+            route.params.battle = battles[0].id;
+        }
+    }
+
+    if (clean.params.battle) {
+        const stage = findStageForRoute(clean.params.event, clean.params.stage);
+        const battles = stage ? getStageBattles(stage) : [];
+        if (battles.length === 1 && String(battles[0].id) === String(clean.params.battle)) {
+            // /events/e/s/<single-battle-id>/ canonicalizes to /events/e/s/
+            route.canonicalUrl = buildPageUrl('enemies', clean.params.event, clean.params.stage, null, params.phase);
+        }
+    }
+
+    return route;
+}
+
 /** Resolve the event/stage/battle for the current page and report missing data. */
 function resolvePageContext(page, params) {
     const eventId = params.event || null;
@@ -428,18 +549,30 @@ function renderPageProblem(container, message) {
  * @param {string} page - Page name (see PAGE_NAMES)
  * @param {Object} params - Parsed query string ({ event, stage, battle, phase, mode })
  */
-function renderCurrentPage(page, params = {}) {
-    const safePage = PAGE_NAMES.includes(page) ? page : 'events';
-    const context = resolvePageContext(safePage, params);
+function renderCurrentPage(page, params = {}, routeMeta = {}) {
+    let safePage = PAGE_NAMES.includes(page) ? page : 'events';
+    let context = resolvePageContext(safePage, params);
+    if (routeMeta && routeMeta.stageRoute && safePage === 'battles'
+        && context.stage && context.stageBattles.length === 1) {
+        safePage = 'enemies';
+        context = resolvePageContext(safePage, params);
+    }
 
+    const requestedDcMode = (params.mode === 'benchmarks' || params.mode === 'manual') ? params.mode : null;
+    const dcInitialMode = safePage === 'damage-calculator'
+        ? (requestedDcMode || (typeof damageCalculatorSession !== 'undefined' && damageCalculatorSession.mode
+            ? damageCalculatorSession.mode : 'manual'))
+        : null;
     NavigationState.update({
         currentPage: safePage,
         currentEventId: context.eventId,
         currentStageId: context.stageId,
         currentBattleId: context.battle ? context.battle.id : context.battleId,
         currentPhaseId: context.phaseId,
+        currentDcMode: dcInitialMode,
         currentSearch: readStoredSearch(),
     });
+    const enemiesInitialMode = (safePage === 'enemies' && params.mode === 'damage') ? 'damage' : 'atk';
     AppConfig.clearLiveTimers();
     AppConfig.currentDamageResultsSection = null;
     AppConfig.currentCharInputsSection = null;
@@ -473,14 +606,11 @@ function renderCurrentPage(page, params = {}) {
             break;
         case 'enemies':
             if (!context.event || !context.stage || !context.battle) renderPageProblem(pageContent, "We couldn't find that battle. Pick an event, stage and battle again.");
-            else showEnemiesPage(pageContent, context.event.id, context.stage.id, context.battle.id, context.phaseId);
+            else showEnemiesPage(pageContent, context.event.id, context.stage.id, context.battle.id, context.phaseId,
+                { mode: enemiesInitialMode });
             break;
         case 'damage-calculator': {
-            const requestedMode = params.mode;
-            const initialMode = (requestedMode === 'benchmarks' || requestedMode === 'manual')
-                ? requestedMode
-                : (typeof damageCalculatorSession !== 'undefined' && damageCalculatorSession.mode ? damageCalculatorSession.mode : 'manual');
-            showDamageCalculatorPage(pageContent, initialMode);
+            showDamageCalculatorPage(pageContent, dcInitialMode || 'manual');
             break;
         }
     }
@@ -489,7 +619,7 @@ function renderCurrentPage(page, params = {}) {
     contentDiv.appendChild(pageContent);
 
     if (safePage === 'enemies') {
-        AppConfig.setMode('atk');
+        AppConfig.setMode(enemiesInitialMode);
         // showEnemiesPage() renders into a detached pageContent, so the card
         // widths are only measurable now that it is in the document. Re-sync
         // after insertion, next paint, and full load (non-blocking CSS/fonts).
@@ -515,13 +645,15 @@ function renderCurrentPage(page, params = {}) {
     return pageContent;
 }
 
-/** Entry point: read body[data-page] + location.search and render the page. */
+/** Entry point: resolve the clean pathname (or legacy body[data-page] + query) and render the page. */
 function bootstrapPage() {
-    const search = (typeof window !== 'undefined' && window.location && window.location.search)
-        ? window.location.search
-        : '';
-    const params = parseQueryString(search);
-    renderCurrentPage(getCurrentPageName(), params);
+    const route = resolveCurrentRoute();
+    if (route.canonicalUrl && typeof replaceCurrentUrl === 'function') {
+        const loc = (typeof window !== 'undefined' && window.location) ? window.location : {};
+        const currentUrl = `${loc.pathname || ''}${loc.search || ''}`;
+        if (route.canonicalUrl !== currentUrl) replaceCurrentUrl(route.canonicalUrl);
+    }
+    renderCurrentPage(route.page, route.params, route);
 
     initScrollMemory();
     const restored = restoreScrollPositionIfNeeded();
