@@ -246,6 +246,134 @@ check('seo: event/stage/battle/DC pages expose links, ATK values, DEF effects an
         'benchmarks page must include the static benchmark table');
 });
 
+check('seo schema: JSON-LD parses on home + generated pages with expected types and canonical breadcrumbs', () => {
+    function extractJsonLd(html) {
+        const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+            .map(match => match[1]);
+        const parsed = blocks.map(block => JSON.parse(block));
+        const nodes = [];
+        for (const document of parsed) {
+            if (Array.isArray(document['@graph'])) nodes.push(...document['@graph']);
+            else nodes.push(document);
+        }
+        return { blocks, parsed, nodes };
+    }
+
+    function forbiddenSchemaProps(value) {
+        const hits = [];
+        const walk = node => {
+            if (!node || typeof node !== 'object') return;
+            if (Object.prototype.hasOwnProperty.call(node, 'aggregateRating')) hits.push('aggregateRating');
+            if (node.offers && typeof node.offers === 'object' && Object.prototype.hasOwnProperty.call(node.offers, 'price')) {
+                hits.push('offers.price');
+            }
+            if (node['@type'] === 'Offer' && Object.prototype.hasOwnProperty.call(node, 'price')) hits.push('offers.price');
+            Object.values(node).forEach(walk);
+        };
+        walk(value);
+        return hits;
+    }
+
+    const homeHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const home = extractJsonLd(homeHtml);
+    assert(home.blocks.length > 0, 'index.html must contain JSON-LD');
+    const homeApp = home.nodes.find(node => node['@type'] === 'WebApplication');
+    assert(!!homeApp, 'home WebApplication node missing');
+    assert(typeof homeApp['@id'] === 'string' && homeApp['@id'].startsWith(`${SITE_URL}/`),
+        `home WebApplication @id missing/invalid: ${homeApp['@id']}`);
+    assert(homeApp.url === `${SITE_URL}/`, `home WebApplication url: ${homeApp.url}`);
+    assert(homeApp.inLanguage === 'en', 'home WebApplication inLanguage must be en');
+    assert(homeApp.isAccessibleForFree === true, 'home WebApplication isAccessibleForFree must be true');
+    assert(Array.isArray(homeApp.featureList) && homeApp.featureList.length >= 3,
+        'home WebApplication featureList missing');
+    assert(!!homeApp.publisher && (homeApp.publisher.name || homeApp.publisher['@id']),
+        'home WebApplication publisher missing');
+    const homeSite = home.nodes.find(node => node['@type'] === 'WebSite');
+    assert(!!homeSite && typeof homeSite['@id'] === 'string' && homeSite.url === `${SITE_URL}/`,
+        'home WebSite node with canonical @id/url missing');
+    assert(!home.nodes.some(node => node['@type'] === 'SearchAction')
+        && !JSON.stringify(home.parsed).includes('"SearchAction"'),
+        'SearchAction must not be emitted without a functional search URL');
+    assert(forbiddenSchemaProps(home.nodes).length === 0,
+        `home schema contains forbidden props: ${forbiddenSchemaProps(home.nodes).join(', ')}`);
+
+    const collectionExpectations = new Map();
+    collectionExpectations.set('/events/', { count: result.model.events.length });
+    for (const event of result.model.events) {
+        collectionExpectations.set(eventUrl(event.id), { count: event.stages.length });
+        for (const stage of event.stages) {
+            if (!stage.singleBattle) {
+                collectionExpectations.set(stageUrl(event.id, stage.id), { count: stage.battles.length });
+            }
+        }
+    }
+
+    for (const page of result.pages) {
+        const html = fs.readFileSync(page.file, 'utf8');
+        const parsed = extractJsonLd(html);
+        const route = page.routePath;
+        assert(parsed.blocks.length > 0, `${route}: missing JSON-LD block`);
+        const canonicalMatch = html.match(/<link rel="canonical" href="([^"]+)">/);
+        const canonical = canonicalMatch && canonicalMatch[1];
+        assert(canonical === `${SITE_URL}${route}`, `${route}: canonical mismatch ${canonical}`);
+
+        const breadcrumb = parsed.nodes.find(node => node['@type'] === 'BreadcrumbList');
+        assert(!!breadcrumb, `${route}: missing BreadcrumbList`);
+        const crumbs = breadcrumb.itemListElement || [];
+        assert(crumbs.length >= 2, `${route}: BreadcrumbList must have at least 2 items`);
+        crumbs.forEach((crumb, index) => {
+            assert(crumb['@type'] === 'ListItem', `${route}: breadcrumb item must be ListItem`);
+            assert(crumb.position === index + 1, `${route}: breadcrumb positions must be sequential`);
+            assert(typeof crumb.name === 'string' && crumb.name.trim().length > 0,
+                `${route}: breadcrumb item missing name`);
+            assert(typeof crumb.item === 'string' && crumb.item.startsWith(`${SITE_URL}/`)
+                && crumb.item.endsWith('/') && !crumb.item.includes('.html'),
+                `${route}: breadcrumb URL must be absolute canonical with trailing slash: ${crumb.item}`);
+        });
+        assert(crumbs[crumbs.length - 1].item === canonical,
+            `${route}: last breadcrumb item ${crumbs[crumbs.length - 1].item} must match canonical ${canonical}`);
+
+        const expectedCollection = collectionExpectations.get(route);
+        if (expectedCollection) {
+            const collection = parsed.nodes.find(node => node['@type'] === 'CollectionPage');
+            assert(!!collection, `${route}: missing CollectionPage`);
+            assert(collection.mainEntity && collection.mainEntity['@type'] === 'ItemList',
+                `${route}: CollectionPage must contain an ItemList`);
+            const list = collection.mainEntity.itemListElement || [];
+            assert(list.length === expectedCollection.count,
+                `${route}: ItemList length ${list.length} vs expected ${expectedCollection.count}`);
+            list.forEach((item, index) => {
+                assert(item['@type'] === 'ListItem', `${route}: ItemList entry must be ListItem`);
+                assert(item.position === index + 1, `${route}: ItemList positions must be sequential`);
+                assert(typeof item.name === 'string' && item.name.trim().length > 0,
+                    `${route}: ItemList entry missing name`);
+                assert(typeof item.url === 'string' && item.url.startsWith(`${SITE_URL}/`)
+                    && item.url.endsWith('/') && !item.url.includes('.html'),
+                    `${route}: ItemList URL must be absolute canonical with trailing slash: ${item.url}`);
+            });
+        }
+
+        if (route === '/damage-calculator/' || route === '/damage-calculator/benchmarks/') {
+            const app = parsed.nodes.find(node => node['@type'] === 'WebApplication');
+            assert(!!app, `${route}: missing WebApplication`);
+            assert(typeof app.description === 'string' && app.description.trim().length > 0,
+                `${route}: WebApplication description missing`);
+            assert(Array.isArray(app.featureList) && app.featureList.length >= 3,
+                `${route}: WebApplication featureList must be specific and non-empty`);
+            assert(app.isAccessibleForFree === true, `${route}: WebApplication isAccessibleForFree must be true`);
+            assert(!app.offers || !Object.prototype.hasOwnProperty.call(app.offers, 'price'),
+                `${route}: WebApplication must not contain offers.price`);
+        } else {
+            assert(!parsed.nodes.some(node => node['@type'] === 'WebApplication'),
+                `${route}: non-DC generated page must not have WebApplication`);
+        }
+
+        const forbidden = forbiddenSchemaProps(parsed.nodes);
+        assert(forbidden.length === 0, `${route}: forbidden schema properties: ${forbidden.join(', ')}`);
+    }
+    console.log(`      (JSON-LD valid on index.html + ${result.pages.length} generated pages; breadcrumb/canonical consistent)`);
+});
+
 try {
     fs.rmSync(tempRoot, { recursive: true, force: true });
 } catch (error) { /* best-effort cleanup */ }

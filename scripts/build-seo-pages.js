@@ -227,6 +227,13 @@ function getDataLastmod(repoRoot) {
     }
 }
 
+function absoluteCanonicalUrl(routePath) {
+    let value = String(routePath || '/');
+    if (!value.startsWith('/')) value = '/' + value;
+    if (!value.endsWith('/')) value += '/';
+    return `${SITE_URL}${value}`;
+}
+
 function renderBreadcrumbHtml(items) {
     return items.map((item, index) => {
         if (index === items.length - 1) return `<span aria-current="page">${escapeHtml(item.name)}</span>`;
@@ -241,13 +248,13 @@ function buildBreadcrumbSchema(items) {
             '@type': 'ListItem',
             position: index + 1,
             name: item.name,
-            item: `${SITE_URL}${item.url}`,
+            item: absoluteCanonicalUrl(item.url),
         })),
     };
 }
 
 function makeWebPageSchema({ title, description, canonicalPath, breadcrumbItems, type = 'WebPage' }) {
-    const url = `${SITE_URL}${canonicalPath}`;
+    const url = absoluteCanonicalUrl(canonicalPath);
     return {
         '@context': 'https://schema.org',
         '@graph': [
@@ -257,6 +264,7 @@ function makeWebPageSchema({ title, description, canonicalPath, breadcrumbItems,
                 url,
                 name: title,
                 description,
+                inLanguage: 'en',
                 isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${SITE_URL}/` },
             },
             buildBreadcrumbSchema(breadcrumbItems),
@@ -265,7 +273,7 @@ function makeWebPageSchema({ title, description, canonicalPath, breadcrumbItems,
 }
 
 function makeCollectionSchema({ title, description, canonicalPath, breadcrumbItems, items = [] }) {
-    const url = `${SITE_URL}${canonicalPath}`;
+    const url = absoluteCanonicalUrl(canonicalPath);
     return {
         '@context': 'https://schema.org',
         '@graph': [
@@ -275,6 +283,7 @@ function makeCollectionSchema({ title, description, canonicalPath, breadcrumbIte
                 url,
                 name: title,
                 description,
+                inLanguage: 'en',
                 isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${SITE_URL}/` },
                 mainEntity: {
                     '@type': 'ItemList',
@@ -282,7 +291,7 @@ function makeCollectionSchema({ title, description, canonicalPath, breadcrumbIte
                         '@type': 'ListItem',
                         position: index + 1,
                         name: item.name,
-                        url: `${SITE_URL}${item.url}`,
+                        url: absoluteCanonicalUrl(item.url),
                     })),
                 },
             },
@@ -291,24 +300,34 @@ function makeCollectionSchema({ title, description, canonicalPath, breadcrumbIte
     };
 }
 
-function makeWebApplicationSchema({ title, description, canonicalPath, breadcrumbItems }) {
-    const url = `${SITE_URL}${canonicalPath}`;
+function makeWebApplicationSchema({ title, description, canonicalPath, breadcrumbItems, featureList = [] }) {
+    const url = absoluteCanonicalUrl(canonicalPath);
+    const app = {
+        '@type': 'WebApplication',
+        '@id': url,
+        url,
+        name: title,
+        description,
+        applicationCategory: 'GameApplication',
+        operatingSystem: 'Web',
+        browserRequirements: 'Requires JavaScript',
+        inLanguage: 'en',
+        isAccessibleForFree: true,
+        isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${SITE_URL}/` },
+        publisher: {
+            '@type': 'Organization',
+            '@id': `${SITE_URL}/#publisher`,
+            name: SITE_NAME,
+            url: `${SITE_URL}/`,
+        },
+    };
+    if (Array.isArray(featureList) && featureList.length > 0) {
+        app.featureList = featureList;
+    }
     return {
         '@context': 'https://schema.org',
         '@graph': [
-            {
-                '@type': 'WebApplication',
-                '@id': url,
-                url,
-                name: title,
-                description,
-                applicationCategory: 'GameApplication',
-                operatingSystem: 'Web',
-                browserRequirements: 'Requires JavaScript',
-                isAccessibleForFree: true,
-                offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-                isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${SITE_URL}/` },
-            },
+            app,
             buildBreadcrumbSchema(breadcrumbItems),
         ],
     };
@@ -646,12 +665,23 @@ function buildStagePage(event, stage) {
         { name: event.name, url: eventUrl(event.id) },
         { name: stage.name, url: routePath },
     ];
-    const jsonLd = makeWebPageSchema({
-        title,
-        description,
-        canonicalPath: routePath,
-        breadcrumbItems,
-    });
+    const jsonLd = stage.singleBattle
+        ? makeWebPageSchema({
+            title,
+            description,
+            canonicalPath: routePath,
+            breadcrumbItems,
+        })
+        : makeCollectionSchema({
+            title,
+            description,
+            canonicalPath: routePath,
+            breadcrumbItems,
+            items: stage.battles.map(battle => ({
+                name: battle.name || 'Battle',
+                url: battleUrl(event.id, stage.id, battle.id),
+            })),
+        });
     const battleCards = stage.singleBattle
         ? ''
         : `<div class="card-grid">
@@ -747,6 +777,12 @@ function buildDamageCalculatorPage() {
         description,
         canonicalPath: routePath,
         breadcrumbItems,
+        featureList: [
+            'Custom enemy ATK damage table',
+            'Damage received for all 10 enemy type and class combinations',
+            'Critical hit and DEF-ignore calculations',
+            'Character DEF, Damage Reduction, Type DEF Boost, Stacked DEF and Passive Guard inputs',
+        ],
     });
     const contentHtml = `<div class="page-content seo-static">
     <a class="back-button" href="/">← Back to Home</a>
@@ -799,15 +835,17 @@ function buildBenchmarksPage(model) {
     const topEntries = [...model.enemies]
         .sort((a, b) => b.enemy.maxAtk - a.enemy.maxAtk)
         .slice(0, 20);
-    const jsonLd = makeCollectionSchema({
+    const jsonLd = makeWebApplicationSchema({
         title,
         description,
         canonicalPath: routePath,
         breadcrumbItems,
-        items: topEntries.map(({ event, stage, battle, phase, enemy }) => ({
-            name: `${enemy.name} – ${event.name}`,
-            url: battlePublicUrl(event, stage, battle),
-        })),
+        featureList: [
+            'Boss Benchmarks for Recent Events',
+            'Highest Damage Bosses ranking',
+            'Editable boss inputs and defeated-enemy toggles',
+            'Damage comparison across enemy type and class combinations',
+        ],
     });
     const rows = topEntries.map(({ event, stage, battle, phase, enemy }) => (
         `<tr>

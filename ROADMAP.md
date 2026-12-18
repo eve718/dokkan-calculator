@@ -364,12 +364,14 @@ Politica da implementare nello Step 3 (Fase 3):
 
 ### Fase 4 — Dati strutturati Schema.org
 
-- [ ] Homepage: arricchire `WebApplication` con `@id`, `url`, `featureList`, `screenshot`, `inLanguage`, `isAccessibleForFree`, `publisher`.
-- [ ] Pagine evento/stage/battle: `BreadcrumbList` coerente con breadcrumb visibile.
-- [ ] Pagine lista (`/events/`, `/damage-calculator/benchmarks/`): `CollectionPage` + `ItemList`.
-- [ ] Pagine Damage Calculator: `WebApplication` mirato (senza duplicare in modo incoerente quello della home).
-- [ ] Eventuali `FAQPage`/`HowTo` solo con contenuti reali e visibili; niente rating/prezzi inventati.
-- [ ] Test automatici: JSON-LD valido e parsabile su tutte le pagine generate.
+**Stato:** JSON-LD avanzato implementato su homepage e tutte le 129 pagine generate; regressione automatica in `_test-seo-pages.js`. Resta la validazione manuale con Rich Results Test / schema.org validator.
+
+- [x] Homepage: arricchire `WebApplication` con `@id`, `url`, `featureList`, `inLanguage`, `isAccessibleForFree`, `publisher`; aggiunto nodo `WebSite` con `@id`/`url` canonici (nessun `SearchAction` perché non esiste una URL di ricerca funzionante).
+- [x] Pagine evento/stage/battle: `BreadcrumbList` coerente con breadcrumb visibile e URL assoluti canonical con trailing slash.
+- [x] Pagine lista (`/events/`, pagine evento, pagine stage multi-battle): `CollectionPage` + `ItemList` con `ListItem` ordinati (`position`, `name`, `url` assoluto).
+- [x] Pagine Damage Calculator (`/damage-calculator/` e `/damage-calculator/benchmarks/`): `WebApplication` mirato con descrizione e `featureList` specifiche.
+- [ ] Eventuali `FAQPage`/`HowTo` solo con contenuti reali e visibili; niente rating/prezzi inventati (`aggregateRating` e `offers.price` assenti).
+- [x] Test automatici: JSON-LD valido e parsabile su home + tutte le pagine generate, tipi attesi e breadcrumb coerenti con canonical.
 - [ ] Validazione manuale con Rich Results Test e schema.org validator.
 
 ### Fase 5 — Chiusura policy `.html`, redirect e pulizia finale

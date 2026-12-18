@@ -43,22 +43,49 @@
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "WebApplication",
-      "name": "Dokkan Battle Enemy Calculator",
-      "description": "Free Dokkan Battle calculator with two modes: Enemy ATK (look up boss attack values for any fight scenario) and My Damage (calculate how much damage your character will actually take, based on DEF, type, class, damage reduction, and passive guard).",
-      "url": "https://dokkan-battle-atk-calculator.netlify.app/",
-      "applicationCategory": "GameApplication",
-      "operatingSystem": "Web",
-      "browserRequirements": "Requires JavaScript",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      },
-      "author": {
-        "@type": "Person",
-        "name": "Eve"
-      }
+      "@graph": [
+        {
+          "@type": "WebApplication",
+          "@id": "https://dokkan-battle-atk-calculator.netlify.app/#webapp",
+          "name": "Dokkan Battle Enemy Calculator",
+          "url": "https://dokkan-battle-atk-calculator.netlify.app/",
+          "description": "Free Dokkan Battle calculator with two modes: Enemy ATK (look up boss attack values for any fight scenario) and My Damage (calculate how much damage your character will actually take, based on DEF, type, class, damage reduction, and passive guard).",
+          "applicationCategory": "GameApplication",
+          "operatingSystem": "Web",
+          "browserRequirements": "Requires JavaScript",
+          "inLanguage": "en",
+          "isAccessibleForFree": true,
+          "featureList": [
+            "Boss ATK lookup by event, stage, battle and phase",
+            "My Damage calculator for damage taken by your character",
+            "Damage Calculator for custom enemy ATK values",
+            "Boss Benchmarks for recent events and highest-damage bosses"
+          ],
+          "publisher": {
+            "@id": "https://dokkan-battle-atk-calculator.netlify.app/#publisher"
+          },
+          "author": {
+            "@type": "Person",
+            "name": "Eve"
+          }
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://dokkan-battle-atk-calculator.netlify.app/#website",
+          "url": "https://dokkan-battle-atk-calculator.netlify.app/",
+          "name": "Dokkan Battle Enemy Calculator",
+          "inLanguage": "en",
+          "publisher": {
+            "@id": "https://dokkan-battle-atk-calculator.netlify.app/#publisher"
+          }
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://dokkan-battle-atk-calculator.netlify.app/#publisher",
+          "name": "Dokkan Battle Enemy Calculator",
+          "url": "https://dokkan-battle-atk-calculator.netlify.app/"
+        }
+      ]
     }
     </script>
 
