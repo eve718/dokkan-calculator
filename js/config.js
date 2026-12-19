@@ -44,7 +44,8 @@ const AppConfig = {
     // ============ INPUT VALIDATION ============
     // Default constraints for form inputs
     inputValidation: {
-        errorBorderColor: '#ff4757',
+        // Token reference: the error color lives in css/theme.css (:root).
+        errorBorderColor: 'var(--color-error)',
         normalBorderColor: '',          // Empty string to reset to CSS default
         maxRetries: 5,                  // Number of retries before giving up on DOM element
     },

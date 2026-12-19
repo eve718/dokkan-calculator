@@ -1,28 +1,8 @@
 /* =====================================================
    CSS CUSTOM PROPERTIES
+   Single source of truth: the design tokens live in css/theme.css (:root),
+   loaded right after this file. Do not redefine them here.
    ===================================================== */
-:root {
-  --font-base: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-  --color-bg:           #2d3748;
-  --color-bg-dark:      #1a202c;
-  --color-bg-medium:    #374151;
-  --color-surface:      #4a5568;
-  --color-accent:       #63b3ed;
-  --color-accent-light: #90cdf4;
-  --color-text:         #e2e8f0;
-  --color-text-muted:   #a0aec0;
-  --color-border:       rgba(99, 179, 237, 0.2);
-  --color-success:      #2ed573;
-  --color-error:        #ff4757;
-  --radius-sm:   6px;
-  --radius-md:   8px;
-  --radius-lg:   12px;
-  --shadow-sm:   0 2px 4px rgba(0, 0, 0, 0.2);
-  --shadow-md:   0 4px 12px rgba(0, 0, 0, 0.3);
-  --shadow-lg:   0 8px 24px rgba(0, 0, 0, 0.4);
-  --ease-out:    cubic-bezier(0.23, 1, 0.320, 1);
-  --ease-in:     cubic-bezier(0.4, 0, 0.2, 1);
-}
 
 /* Base styles */
 * {
@@ -1045,14 +1025,14 @@ input[type="number"] {
   background-position: right 10px center;
   padding-right: 32px;
   cursor: pointer;
-  min-height: 40px;
+  min-height: 44px;
   /* prevent iOS auto-zoom on focus */
   font-size: max(16px, 0.9rem);
   touch-action: manipulation;
 }
 
 .character-inputs-section input[type="number"] {
-  min-height: 40px;
+  min-height: 44px;
   font-size: max(16px, 0.9rem);
   touch-action: manipulation;
   padding: 8px 10px;
@@ -1061,7 +1041,7 @@ input[type="number"] {
 @media (max-width: 576px) {
   .character-inputs-section select,
   .character-inputs-section input[type="number"] {
-    min-height: 36px;
+    min-height: 44px;
     padding: 5px 8px;
     font-size: max(16px, 0.82rem);
   }

@@ -23,6 +23,9 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --font-base: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.320, 1);
+  --ease-in: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 html {
@@ -98,7 +101,8 @@ body[tabindex="-1"]:focus { outline: none; }
   box-shadow: 0 2px 8px rgba(245, 166, 35, 0.3);
 }
 
-.site-header .brand h1 {
+.site-header .brand h1,
+.site-header .brand .brand-name {
   margin: 0;
   padding: 0;
   color: var(--color-text);
@@ -108,36 +112,6 @@ body[tabindex="-1"]:focus { outline: none; }
   line-height: 1.2;
   white-space: normal;
   overflow-wrap: break-word;
-}
-
-.site-nav {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.site-nav-link {
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  color: var(--color-text-muted);
-  text-decoration: none;
-  font-size: 0.84rem;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
-}
-
-.site-nav-link:hover {
-  color: var(--color-text);
-  background: rgba(76, 201, 240, 0.08);
-}
-
-.site-nav-link.active {
-  color: var(--color-primary-strong);
-  background: rgba(245, 166, 35, 0.12);
-  border-color: rgba(245, 166, 35, 0.35);
 }
 
 /* ── Breadcrumb ──────────────────────────────────────────────────────────── */
@@ -406,12 +380,18 @@ h2.hero-title {
   aspect-ratio: auto !important;
 }
 
-.event-card .event-meta {
-  padding: 6px 8px 7px;
+/* Event cards show their text block again (static HTML and hydrated DOM share
+   the same markup: <img> + .card-content > .card-title + .card-meta). */
+.event-card .card-content {
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  height: auto;
+  padding: 7px 10px 9px;
   text-align: center;
-  font-size: 0.72rem;
-  line-height: 1.3;
-  color: var(--color-text-muted);
 }
 
 .event-card .event-image {
@@ -870,14 +850,8 @@ select:focus-visible {
     gap: 6px;
   }
 
-  .site-header .brand h1 { font-size: 0.95rem; }
-
-  .site-nav {
-    width: 100%;
-    margin-left: 0;
-    overflow-x: auto;
-    padding-bottom: 2px;
-  }
+  .site-header .brand h1,
+  .site-header .brand .brand-name { font-size: 0.95rem; }
 
   .container { padding: 14px 14px 24px; }
 
@@ -1212,6 +1186,135 @@ select:focus-visible {
   .phase-tabs-container { justify-content: flex-start; overflow-x: auto; }
   .phases-row { justify-content: flex-start; }
   .page-title { font-size: 1.2rem; }
+}
+
+/* ── Event card titles: keep long Dokkan names in check ─────────────────── */
+.event-card .card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+/* ── Trust blocks & /report/ form ───────────────────────────────────────── */
+.calc-note {
+  margin: 0 0 4px;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.report-data {
+  margin: 0 0 14px;
+  font-size: 0.78rem;
+}
+
+.report-data a,
+.footer-meta a,
+.report-note a {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.footer-meta {
+  margin: 8px 0 0;
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.report-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 640px;
+  margin: 0 0 24px;
+}
+
+.report-form .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.report-form label {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.report-form input[type="text"],
+.report-form textarea {
+  width: 100%;
+  padding: 10px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: max(16px, 0.9rem);
+}
+
+.report-form textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.report-form .btn {
+  align-self: flex-start;
+}
+
+.report-honeypot {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.report-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+/* ── Accessible validation errors, toggle focus, iOS zoom, table scroll ─── */
+.field-error {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--color-error);
+}
+
+/* Hidden checkbox toggles (opacity:0) keep a visible focus ring on their track. */
+input:focus-visible + .char-toggle-track {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* iOS Safari zooms on focus when the computed font-size is below 16px. */
+.form-group input,
+.form-group select,
+.form-group textarea,
+.search-input,
+.char-inputs-grid input,
+.char-inputs-grid select,
+.dc-input-group input {
+  font-size: max(16px, 0.9rem);
+}
+
+/* Static ATK tables scroll inside their card instead of breaking the layout. */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
 }
 
 

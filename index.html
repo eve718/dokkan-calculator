@@ -98,18 +98,14 @@
     <link rel="icon" type="image/x-icon" href="images/icons/favicon.ico">
     <link rel="manifest" href="/site.webmanifest">
 
-    <!-- Typography: Inter via Google Fonts (non-render-blocking) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
+    <!-- Typography: Inter self-hosted (no third-party requests) -->
+    <link rel="preload" href="fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="css/fonts.css">
 
     <link rel="stylesheet" href="css/style.css">
     <!-- Battle HUD theme (Direction A) -->
     <link rel="stylesheet" href="css/theme.css">
-    <!-- responsive.css is non-critical for initial paint; load non-blocking -->
-    <link rel="preload" href="css/responsive.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="css/responsive.css"></noscript>
+    <link rel="stylesheet" href="css/responsive.css">
 </head>
 
 <body data-page="home">
@@ -120,7 +116,7 @@
         <div class="header-inner">
             <a class="brand" href="/" aria-label="Dokkan Battle Enemy Calculator — Home">
                 <span class="brand-mark" aria-hidden="true">DB</span>
-                <h1>Dokkan Battle Enemy Calculator</h1>
+                <span class="brand-name">Dokkan Battle Enemy Calculator</span>
             </a>
         </div>
     </header>
@@ -131,8 +127,28 @@
                 <a href="/">Home</a>
             </nav>
 
-            <div id="content" aria-live="polite" aria-atomic="false">
-                <!-- Dynamic content rendered by js/app.js -->
+            <div id="content">
+                <!-- Static fallback for no-JS/crawlers: same markup as showHomePage() in js/navigation.js -->
+                <div class="page-content seo-static">
+                    <header class="page-header">
+                        <h1 class="page-title">Dokkan Battle Enemy Calculator</h1>
+                        <p class="page-subtitle">Look up any boss's ATK values and see exactly how much damage your character takes.</p>
+                    </header>
+                    <div class="home-choices">
+                        <a class="home-choice" href="/events/">
+                            <span class="home-choice-kicker">Enemy lookup</span>
+                            <h2>Browse events</h2>
+                            <p>Choose an event, stage and battle to look up every boss ATK value for your fight scenario.</p>
+                            <span class="home-choice-link">Open events →</span>
+                        </a>
+                        <a class="home-choice" href="/damage-calculator/">
+                            <span class="home-choice-kicker">Damage tools</span>
+                            <h2>Damage Calculator</h2>
+                            <p>Test any enemy ATK, check every type &amp; class combination or compare the hardest bosses with Boss Benchmarks.</p>
+                            <span class="home-choice-link">Open Damage Calculator →</span>
+                        </a>
+                    </div>
+                </div>
             </div>
         </div>
     </main>
@@ -142,8 +158,9 @@
             <p class="footer-copyright">Dragon Ball Z Dokkan Battle is a trademark of Bandai Namco
                 Entertainment Inc. This site is not officially affiliated.<br>
             &copy;
-                <script>document.write(new Date().getFullYear())</script> Dokkan Battle Enemy Calculator.
+                Dokkan Battle Enemy Calculator.
                 All rights reserved.</p>
+            <p class="footer-meta">Data updated <time datetime="2026-12-17">2026-12-17</time> · <a href="/report/">Report wrong data</a></p>
         </div>
     </footer>
 
