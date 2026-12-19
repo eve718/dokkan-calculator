@@ -521,10 +521,12 @@ function renderBattleDetails(battle) {
 </section>`;
 }
 
-function renderEventCard(event) {
+function renderEventCard(event, index = 0) {
     const imagePath = event.image ? `/${String(event.image).replace(/^\/+/, '')}` : '';
+    // First card is the LCP candidate on /events/: load it eagerly with high priority.
+    const eager = index === 0;
     const image = imagePath
-        ? `<img class="event-image" src="${escapeHtml(imagePath)}" alt="${escapeHtml(event.name)}" width="480" height="344" loading="lazy" decoding="async">`
+        ? `<img class="event-image" src="${escapeHtml(imagePath)}" alt="${escapeHtml(event.name)}" width="480" height="344" loading="${eager ? 'eager' : 'lazy'}"${eager ? ' fetchpriority="high"' : ''} decoding="async">`
         : '';
     return `<a class="card event-card" href="${escapeHtml(eventUrl(event.id))}">
     ${image}
@@ -613,7 +615,7 @@ function buildEventsListPage(model) {
     </header>
     <p class="seo-intro">Browse every supported Dokkan Battle event and open a stage to check boss ATK values, DEF-ignoring or DEF-lowering attacks, and the damage your character can take. Pair the event lookup with the <a href="${DAMAGE_CALCULATOR_URL}">Damage Calculator</a> for custom enemy ATK values and Boss Benchmarks.</p>
     <div class="card-grid">
-${orderedEvents.map(renderEventCard).join('\n')}
+${orderedEvents.map((event, index) => renderEventCard(event, index)).join('\n')}
     </div>
     <section class="seo-about">
         <h2>Dokkan Battle event and stage lookup</h2>
@@ -1003,6 +1005,29 @@ function buildRedirectsText(model) {
             }
         }
     }
+
+    // Legacy single-page URLs: /enemies.html?event=<E>&stage=<S>&battle=<B>[&phase=<P>]
+    // go straight to the canonical route in ONE hop. Netlify _redirects query
+    // rules are space-separated key=value pairs and match the exact parameter
+    // set (a rule with 3 params only matches URLs with those 3 params).
+    lines.push('# Legacy /enemies.html?event&stage&battle[&phase] links -> canonical route (one hop).');
+    for (const event of model.events) {
+        for (const stage of event.stages || []) {
+            for (const battle of stage.battles || []) {
+                const target = stage.singleBattle
+                    ? stageUrl(event.id, stage.id)
+                    : battleUrl(event.id, stage.id, battle.id);
+                const head = `/enemies.html event=${encodeURIComponent(event.id)}`
+                    + ` stage=${encodeURIComponent(stage.id)}`
+                    + ` battle=${encodeURIComponent(battle.id)}`;
+                lines.push(`${head} ${target} 301!`);
+                lines.push(`${head} phase=:phase ${target}?phase=:phase 301!`);
+            }
+        }
+    }
+    lines.push('# Fallback for any other legacy /enemies.html URL.');
+    lines.push('/enemies.html /events/ 301!');
+
     return lines.join('\n') + '\n';
 }
 

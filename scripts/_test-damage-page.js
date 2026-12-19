@@ -802,6 +802,65 @@ check('character state: shared links sanitize c_* and never overwrite localStora
     console.log('      (c_* whitelist/clamp; localStorage untouched by shared links; advanced auto-opens)');
 });
 
+check('survive badge: empty/zero/invalid Team HP falls back to the hint; SAFE/DANGER/KO otherwise', () => {
+    const enemyId = vm.runInContext(`(() => {
+        for (const e of gameData.events) for (const s of e.stages) {
+            const bs = (s.battles && s.battles.length) ? s.battles : [{ phases: s.phases || [] }];
+            for (const b of bs) for (const p of b.phases || []) for (const en of p.enemies || []) return String(en.id);
+        }
+        return '';
+    })()`, sandbox);
+    assert(!!enemyId, 'no enemy id found in gameData');
+
+    const badge = makeEl('p');
+    badge.id = 'survive-badge';
+    documentStub.body.appendChild(badge);
+    const hpInput = makeEl('input');
+    hpInput.id = 'team_hp';
+    documentStub.body.appendChild(hpInput);
+
+    try {
+        vm.runInContext(`phaseDamageUpperBounds['${enemyId}'] = 2000000;`, sandbox);
+        const refresh = () => vm.runInContext(`updateSurviveBadge(['${enemyId}'])`, sandbox);
+
+        hpInput.value = '';
+        refresh();
+        assert(badge.className === 'survive-badge idle' && /Enter Team HP/.test(badge.textContent),
+            `empty HP must show the hint, got "${badge.className}" / "${badge.textContent}"`);
+        hpInput.value = '0';
+        refresh();
+        assert(badge.className === 'survive-badge idle', `Team HP 0 must not produce a verdict, got "${badge.className}"`);
+        hpInput.value = 'abc';
+        refresh();
+        assert(badge.className === 'survive-badge idle', `invalid HP must not produce a verdict, got "${badge.className}"`);
+        hpInput.value = '1000000';
+        refresh();
+        assert(badge.className === 'survive-badge ko' && /^KO/.test(badge.textContent),
+            `HP below the hit must be KO, got "${badge.textContent}"`);
+        hpInput.value = '3000000';
+        refresh();
+        assert(badge.className === 'survive-badge danger' && /^DANGER/.test(badge.textContent),
+            `hit >= 50% HP must be DANGER, got "${badge.textContent}"`);
+        hpInput.value = '6000000';
+        refresh();
+        assert(badge.className === 'survive-badge safe' && /^SAFE/.test(badge.textContent),
+            `hit < 50% HP must be SAFE, got "${badge.textContent}"`);
+
+        // A shared link must not touch the saved Team HP either.
+        localStorageMap.set('dokkan_team_hp', '5000000');
+        vm.runInContext("applyCharacterValues({ char_defense: '1234' }, null, { persist: false })", sandbox);
+        assert(localStorageMap.get('dokkan_team_hp') === '5000000',
+            'shared character link must not overwrite dokkan_team_hp');
+    } finally {
+        hpInput.value = '';
+        localStorageMap.delete('dokkan_team_hp');
+        vm.runInContext(`delete phaseDamageUpperBounds['${enemyId}'];`, sandbox);
+        // Drop the two stub nodes from the shared body.
+        documentStub.body.children.length = Math.max(0, documentStub.body.children.length - 2);
+    }
+    console.log('      (HP 0/invalid -> hint; KO/DANGER/SAFE thresholds; shared link leaves dokkan_team_hp)');
+});
+
 check('benchmarks: switching back to "Recent Events" restores the 10 cards', () => {
     const subtabs = childrenByClass(findByClass(pageRoot, 'dc-subtabs'), 'dc-subtab');
     subtabs[0].dispatchEvent(new EventCtor('click'));

@@ -223,20 +223,40 @@ check('seo: _redirects aliases single-battle 4-segment URLs to their canonical s
             }
         }
     }
-    assert(lines.length === expected.length,
-        `_redirects alias count ${lines.length} vs expected ${expected.length}`);
-    assert(result.redirectsCount === expected.length,
-        `redirectsCount ${result.redirectsCount} vs expected ${expected.length}`);
-    for (const rule of expected) {
-        assert(lines.includes(rule), `_redirects missing single-battle alias: ${rule}`);
+    // Legacy one-hop rules: /enemies.html?event&stage&battle[&phase] -> canonical.
+    const legacy = [];
+    for (const event of sources.gameData.events) {
+        for (const stage of event.stages || []) {
+            const battles = getBattles(stage);
+            for (const battle of battles) {
+                const head = `/enemies.html event=${encodeURIComponent(event.id)}`
+                    + ` stage=${encodeURIComponent(stage.id)}`
+                    + ` battle=${encodeURIComponent(battle.id)}`;
+                const target = battles.length === 1
+                    ? stageUrl(event.id, stage.id)
+                    : battleUrl(event.id, stage.id, battle.id);
+                legacy.push(`${head} ${target} 301!`);
+                legacy.push(`${head} phase=:phase ${target}?phase=:phase 301!`);
+            }
+        }
+    }
+    legacy.push('/enemies.html /events/ 301!');
+    const expectedAll = [...expected, ...legacy];
+    assert(lines.length === expectedAll.length,
+        `_redirects rule count ${lines.length} vs expected ${expectedAll.length}`);
+    assert(result.redirectsCount === expectedAll.length,
+        `redirectsCount ${result.redirectsCount} vs expected ${expectedAll.length}`);
+    for (const rule of expectedAll) {
+        assert(lines.includes(rule), `_redirects missing rule: ${rule}`);
     }
     for (const route of multiBattleRoutes) {
         assert(!lines.some(line => line.startsWith(route + ' ')),
             `_redirects must not override multi-battle static page ${route}`);
     }
     for (const line of lines) {
-        assert(!line.includes('.html'), `_redirects line must not reference .html: ${line}`);
-        assert(line.endsWith(' 301!'), `_redirects alias must be forced 301: ${line}`);
+        const destination = line.replace(/^\/enemies\.html\b/, '');
+        assert(!destination.includes('.html'), `_redirects destination must not reference .html: ${line}`);
+        assert(line.endsWith(' 301!'), `_redirects rule must be forced 301: ${line}`);
     }
 });
 

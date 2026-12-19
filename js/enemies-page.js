@@ -760,7 +760,7 @@ function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk
     // DEF note — always visible in damage mode
     const defNote = document.createElement('p');
     defNote.className = 'helper-note';
-    defNote.innerHTML = '<span style="color:var(--color-accent);display:inline-flex;vertical-align:middle;margin-right:4px">' + INFO_ICON_SVG + '</span> The defense shown in battle is not always accurate. Calculate yours at <a href="https://dokkanstats.com/en/defcalculator/" target="_blank" rel="noopener noreferrer">dokkanstats.com</a>.';
+    defNote.innerHTML = '<span class="def-note-icon">' + INFO_ICON_SVG + '</span> The defense shown in battle is not always accurate. Calculate yours at <a href="https://dokkanstats.com/en/defcalculator/" target="_blank" rel="noopener noreferrer">dokkanstats.com</a>.';
     charInputsSection.appendChild(defNote);
     if (typeof createSurvivePanel === 'function') {
         charInputsSection.appendChild(createSurvivePanel());
@@ -944,12 +944,13 @@ function createEnemyImageContainer(enemy) {
         imgContainer.appendChild(bgImg);
     }
 
-    // Add main character image
+    // Add main character image (LCP candidate on boss pages: load eagerly)
     const mainImg = document.createElement('img');
     mainImg.src = toRootRelativeAssetPath(enemy.image || '');
     mainImg.alt = enemy.name || 'character';
     mainImg.className = 'enemy-image';
-    mainImg.loading = 'lazy';
+    mainImg.loading = 'eager';
+    mainImg.setAttribute('fetchpriority', 'high');
     mainImg.decoding = 'async';
     imgContainer.appendChild(mainImg);
 

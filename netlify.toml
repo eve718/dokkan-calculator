@@ -12,11 +12,10 @@
   NPM_FLAGS = "--omit=dev"
 
 # Security headers.
-# CSP ships in Report-Only first: violations are reported in the browser
-# console without breaking anything. It becomes the enforced header once the
-# remaining inline styles are moved to CSS classes (roadmap Sprint 4):
-# then rename it to Content-Security-Policy and drop 'unsafe-inline' from
-# style-src.
+# CSP enforced: no inline <script>, no inline event handlers and no style=""
+# attributes exist in the served HTML or in JS-generated markup (runtime
+# styles use CSSOM / CSS classes). Analytics, when added, must be whitelisted
+# in script-src/connect-src or proxied same-origin.
 [[headers]]
   for = "/*"
   [headers.values]
@@ -24,7 +23,7 @@
     X-Frame-Options = "DENY"
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
-    Content-Security-Policy-Report-Only = "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'"
+    Content-Security-Policy = "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'"
 
 # Static images change rarely: one week of browser caching.
 [[headers]]

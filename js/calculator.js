@@ -538,6 +538,12 @@ function updateStickyDamageBar(enemyIds) {
         if (chips.length) bar.classList.add('visible');
         else bar.classList.remove('visible');
     }
+    // Reserve space at the bottom of the page while the fixed bar is shown so
+    // it never covers the last result row or the footer links.
+    if (document.body && document.body.classList) {
+        if (chips.length) document.body.classList.add('has-sticky-bar');
+        else document.body.classList.remove('has-sticky-bar');
+    }
 }
 
 /** SAFE / DANGER / KO verdict vs the strongest single hit of the phase. */

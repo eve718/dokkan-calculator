@@ -33,6 +33,8 @@ const REQUIRED_SCRIPTS = [
     'js/damage-formulas.js', 'js/character-panel.js', 'js/benchmarks.js', 'js/navigation.js',
     'js/calculator.js', 'js/enemies-page.js', 'js/damage-calculator-page.js', 'js/app.js',
 ];
+// The home page ships a light bundle: no game data, formulas or calculator engine.
+const HOME_SCRIPTS = ['js/config.js', 'js/utilities.js', 'js/navigation.js', 'js/app.js'];
 
 check('pages: root index.html declares the right data-page, containers and canonical', () => {
     for (const { file, page, canonical } of PAGES) {
@@ -68,8 +70,9 @@ check('pages: every page loads the shared script chain in order, app.js last', (
         const html = read(file);
         // Collect <script src="..."> in document order
         const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+        const requiredScripts = file === 'index.html' ? HOME_SCRIPTS : REQUIRED_SCRIPTS;
         let lastIndex = -1;
-        for (const required of REQUIRED_SCRIPTS) {
+        for (const required of requiredScripts) {
             const index = scripts.indexOf(required);
             assert(index >= 0, `${file}: missing script ${required}`);
             assert(index > lastIndex, `${file}: script ${required} is out of order`);

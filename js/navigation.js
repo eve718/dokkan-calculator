@@ -576,7 +576,7 @@ function showEventsPage(container) {
             return;
         }
         
-        filteredEvents.forEach(event => {
+        filteredEvents.forEach((event, index) => {
             const card = document.createElement('a');
             card.className = 'card event-card';
             card.href = buildPageUrl('stages', event.id);
@@ -596,7 +596,8 @@ function showEventsPage(container) {
                 };
                 img.alt = event.name || 'Event';
                 img.className = 'event-image';
-                img.loading = 'lazy';
+                img.loading = index === 0 ? 'eager' : 'lazy';
+                if (index === 0) img.setAttribute('fetchpriority', 'high');
                 img.decoding = 'async';
                 img.width = 480;
                 img.height = 344;
