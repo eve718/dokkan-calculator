@@ -16,7 +16,7 @@
     "netlify-build": "node scripts/build-seo-pages.js"
   },
   "devDependencies": {
-    "javascript-obfuscator": "^4.0.0",
+    "javascript-obfuscator": "^4.2.2",
     "jimp": "^1.6.0",
     "sharp": "^0.34.5"
   }
