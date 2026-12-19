@@ -1317,6 +1317,46 @@ input:focus-visible + .char-toggle-track {
   max-width: 100%;
 }
 
+/* ── Team presets (3 slots, localStorage) ───────────────────────────────── */
+.char-presets {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+}
+
+.char-presets summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.char-presets-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.char-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.char-preset-label {
+  flex: 1 1 180px;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.char-preset-btn {
+  padding: 6px 12px;
+  min-height: 36px;
+}
+
 
 
 

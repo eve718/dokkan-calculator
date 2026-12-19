@@ -7,8 +7,11 @@
  *
  * Inputs keep plain ids (`char_defense`, `char_type`, …) so calculator.js
  * (parseCharInputValue / setupCharacterInputListeners) finds them directly.
- * Values persist for the browser session in sessionStorage as `charInput_<id>`
- * (`__true__`/`__false__` for checkboxes).
+ * Values persist across visits in localStorage as `charInput_<id>`
+ * (`__true__`/`__false__` for checkboxes); legacy sessionStorage values are
+ * migrated on read. Up to 3 team presets live in `dokkan_char_presets_v1`.
+ * The same values can be shared through the URL (`c_ty`, `c_cl`, `c_def`,
+ * `c_dr`, `c_tdb`, `c_sd`, `c_pg`) omitting defaults.
  */
 
 const CHARACTER_STACKED_DEF_TOOLTIP = 'Usually leave this at 0: it only matters when the enemy\'s Super Attack lowers DEF. If it does, enter the total DEF% stacked during the fight from effects such as "Raises DEF by X%" and "Raises allies\' DEF by X%" (the latter can come from allies too).';
@@ -25,23 +28,58 @@ const CHARACTER_FIELDS = [
 
 const CHARACTER_INPUT_IDS = CHARACTER_FIELDS.map(field => field.id);
 
-/** Read a character input value stored in sessionStorage. */
+const CHARACTER_PRESETS_KEY = 'dokkan_char_presets_v1';
+const CHARACTER_PRESET_SLOTS = 3;
+const CHARACTER_SHARE_PARAMS = [
+    { fieldId: 'char_type', param: 'c_ty' },
+    { fieldId: 'char_class', param: 'c_cl' },
+    { fieldId: 'char_defense', param: 'c_def' },
+    { fieldId: 'char_damage_reduction', param: 'c_dr' },
+    { fieldId: 'char_type_def_boost', param: 'c_tdb' },
+    { fieldId: 'char_stacked_def', param: 'c_sd' },
+    { fieldId: 'char_passive_guard', param: 'c_pg' },
+];
+
+/** Safe storage accessors: localStorage preferred, sessionStorage fallback. */
+function getCharacterStorage(kind) {
+    try {
+        if (kind === 'local' && typeof localStorage !== 'undefined' && localStorage) return localStorage;
+        if (kind === 'session' && typeof sessionStorage !== 'undefined' && sessionStorage) return sessionStorage;
+    } catch (error) { /* storage unavailable */ }
+    return null;
+}
+
+/** Read a character input value (localStorage, then legacy sessionStorage). */
 function getStoredCharacterValue(inputId, fallback) {
+    const key = 'charInput_' + inputId;
     let stored = null;
-    try { stored = sessionStorage.getItem('charInput_' + inputId); } catch (error) { stored = null; }
+    const local = getCharacterStorage('local');
+    const session = getCharacterStorage('session');
+    try { stored = local ? local.getItem(key) : null; } catch (error) { stored = null; }
+    if (stored === null || stored === undefined) {
+        try { stored = session ? session.getItem(key) : null; } catch (error) { stored = null; }
+        if (stored !== null && stored !== undefined && local) {
+            try { local.setItem(key, stored); } catch (error) { /* ignore */ }
+        }
+    }
     if (stored === null || stored === undefined) return fallback;
     if (stored === '__true__') return true;
     if (stored === '__false__') return false;
     return stored;
 }
 
-/** Persist a character input element's value in sessionStorage. */
+/** Persist a character input element's value (localStorage, session fallback). */
 function storeCharacterValue(inputElement) {
     if (!inputElement || !inputElement.id) return;
     const value = inputElement.type === 'checkbox'
         ? (inputElement.checked ? '__true__' : '__false__')
         : inputElement.value;
-    try { sessionStorage.setItem('charInput_' + inputElement.id, value); } catch (error) { /* ignore */ }
+    const local = getCharacterStorage('local');
+    const session = getCharacterStorage('session');
+    try {
+        if (local) local.setItem('charInput_' + inputElement.id, value);
+        else if (session) session.setItem('charInput_' + inputElement.id, value);
+    } catch (error) { /* ignore */ }
 }
 
 /** Styled custom tooltip (ⓘ icon + box): desktop hover, mobile tap toggle. */
@@ -288,4 +326,189 @@ function bindCharacterInput(element, onChange) {
         return;
     }
     element.addEventListener(isToggle ? 'change' : 'input', saveAndNotify);
+}
+
+/**
+ * Team presets (3 slots) stored in localStorage under dokkan_char_presets_v1.
+ */
+function readCharacterPresets() {
+    const local = getCharacterStorage('local');
+    if (!local) return [];
+    try {
+        const parsed = JSON.parse(local.getItem(CHARACTER_PRESETS_KEY) || '[]');
+        return Array.isArray(parsed) ? parsed.slice(0, CHARACTER_PRESET_SLOTS) : [];
+    } catch (error) { return []; }
+}
+
+function writeCharacterPresets(presets) {
+    const local = getCharacterStorage('local');
+    if (!local) return;
+    try {
+        local.setItem(CHARACTER_PRESETS_KEY, JSON.stringify((presets || []).slice(0, CHARACTER_PRESET_SLOTS)));
+    } catch (error) { /* ignore */ }
+}
+
+function saveCharacterPreset(slotIndex) {
+    const presets = readCharacterPresets();
+    while (presets.length <= slotIndex) presets.push(null);
+    const current = readCharacterInputs();
+    const values = {};
+    CHARACTER_FIELDS.forEach(field => { values[field.id] = current[field.id]; });
+    presets[slotIndex] = { savedAt: new Date().toISOString().slice(0, 10), values };
+    writeCharacterPresets(presets);
+    return presets;
+}
+
+/**
+ * Apply a values map to the character inputs (numeric values clamped to the
+ * field range), persist them and dispatch input/change so listeners recalc.
+ */
+function applyCharacterValues(values, onApplied) {
+    if (!values || typeof values !== 'object') return false;
+    let applied = false;
+    CHARACTER_FIELDS.forEach(field => {
+        const el = document.getElementById(field.id);
+        if (!el || values[field.id] === undefined || values[field.id] === null) return;
+        const raw = values[field.id];
+        if (field.type === 'checkbox') {
+            el.checked = raw === true || raw === 'true' || raw === '__true__' || raw === 1 || raw === '1';
+        } else if (field.type === 'number') {
+            const num = parseFloat(String(raw).replace(/,/g, ''));
+            if (!isNaN(num)) {
+                const lo = field.min === undefined ? 0 : field.min;
+                const hi = (field.max === undefined || field.max === null) ? Infinity : field.max;
+                el.value = String(Math.min(Math.max(num, lo), hi));
+            } else {
+                el.value = String(raw);
+            }
+        } else {
+            el.value = String(raw);
+        }
+        applied = true;
+        if (typeof storeCharacterValue === 'function') storeCharacterValue(el);
+        if (typeof Event === 'function') {
+            const eventName = (el.type === 'checkbox' || el.tagName === 'SELECT') ? 'change' : 'input';
+            try { el.dispatchEvent(new Event(eventName, { bubbles: true })); } catch (error) { /* ignore */ }
+        }
+    });
+    if (applied && typeof onApplied === 'function') onApplied();
+    return applied;
+}
+
+/** Non-default character values as share params (defaults omitted). */
+function getCharacterShareParams() {
+    const values = readCharacterInputs();
+    const params = {};
+    CHARACTER_SHARE_PARAMS.forEach(({ fieldId, param }) => {
+        const field = CHARACTER_FIELDS.find(item => item.id === fieldId);
+        if (!field) return;
+        const value = values[fieldId];
+        if (field.type === 'checkbox') {
+            if (!!value !== !!field.default) params[param] = value ? '1' : '0';
+            return;
+        }
+        if (value === undefined || value === null || value === '') return;
+        const normalized = field.type === 'number'
+            ? parseFloat(String(value).replace(/,/g, ''))
+            : String(value);
+        const fallback = field.type === 'number'
+            ? parseFloat(String(field.default))
+            : String(field.default);
+        if (field.type === 'number' && (isNaN(normalized) || normalized === fallback)) return;
+        if (field.type !== 'number' && normalized === fallback) return;
+        params[param] = String(normalized);
+    });
+    return params;
+}
+
+function buildCharacterQuery() {
+    const params = getCharacterShareParams();
+    return Object.keys(params).map(key => `${key}=${encodeURIComponent(params[key])}`).join('&');
+}
+
+/** Append the non-default character params to a URL (unchanged when empty). */
+function withCharacterQuery(url) {
+    const query = buildCharacterQuery();
+    if (!query) return url;
+    return String(url) + (String(url).indexOf('?') === -1 ? '?' : '&') + query;
+}
+
+/** Read c_* params from the current URL and apply them to the inputs. */
+function applyCharacterQueryFromSearch(onApplied) {
+    if (typeof URLSearchParams !== 'function') return false;
+    let search = '';
+    try {
+        if (typeof window !== 'undefined' && window.location && window.location.search) search = window.location.search;
+    } catch (error) { search = ''; }
+    if (!search) return false;
+    const params = new URLSearchParams(search);
+    const values = {};
+    let found = false;
+    CHARACTER_SHARE_PARAMS.forEach(({ fieldId, param }) => {
+        if (!params.has(param)) return;
+        found = true;
+        values[fieldId] = params.get(param);
+    });
+    if (!found) return false;
+    return applyCharacterValues(values, onApplied);
+}
+
+/**
+ * Render the "Team presets" disclosure (3 slots, Load / Save) for the
+ * character panel. Used on the boss pages and on the Damage Calculator.
+ */
+function appendCharacterPresets(container, options) {
+    if (!container || typeof document === 'undefined') return null;
+    const opts = options || {};
+    const details = document.createElement('details');
+    details.className = 'char-presets';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Team presets';
+    details.appendChild(summary);
+    const rows = document.createElement('div');
+    rows.className = 'char-presets-rows';
+    details.appendChild(rows);
+
+    const render = () => {
+        rows.innerHTML = '';
+        const presets = readCharacterPresets();
+        for (let slot = 0; slot < CHARACTER_PRESET_SLOTS; slot++) {
+            const preset = presets[slot];
+            const row = document.createElement('div');
+            row.className = 'char-preset-row';
+            const label = document.createElement('span');
+            label.className = 'char-preset-label';
+            label.textContent = preset && preset.values
+                ? `Slot ${slot + 1} - ${preset.values.char_type || 'STR'} ${preset.values.char_class || 'Super'} (DEF ${preset.values.char_defense || 0})`
+                : `Slot ${slot + 1} - empty`;
+            row.appendChild(label);
+
+            const loadBtn = document.createElement('button');
+            loadBtn.type = 'button';
+            loadBtn.className = 'btn btn-secondary char-preset-btn';
+            loadBtn.textContent = 'Load';
+            if (!preset || !preset.values) loadBtn.disabled = true;
+            loadBtn.addEventListener('click', () => {
+                const current = readCharacterPresets()[slot];
+                if (current && current.values) applyCharacterValues(current.values, opts.onApplied);
+            });
+            row.appendChild(loadBtn);
+
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'btn btn-secondary char-preset-btn';
+            saveBtn.textContent = preset ? 'Overwrite' : 'Save';
+            saveBtn.addEventListener('click', () => {
+                saveCharacterPreset(slot);
+                render();
+            });
+            row.appendChild(saveBtn);
+
+            rows.appendChild(row);
+        }
+    };
+
+    render();
+    container.appendChild(details);
+    return details;
 }

@@ -552,13 +552,25 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
     const charInputEls = renderCharacterInputs(charGrid);
     CHARACTER_FIELDS.forEach(field => {
         bindCharacterInput(charInputEls[field.id], () => {
-            if (!resettingManualState) syncManualStateAndUrl();
+            // While applyManualStateToInputs() seeds the inputs (it dispatches
+            // change on checkbox toggles) the results section does not exist yet.
+            if (resettingManualState) return;
+            syncManualStateAndUrl();
             runCalculation();
         });
     });
     resettingManualState = true;
     applyManualStateToInputs(manualInitialState);
     resettingManualState = false;
+
+    // Team presets (same localStorage slots as the boss pages) and c_* params
+    // carried over by a shared link.
+    if (typeof appendCharacterPresets === 'function') {
+        appendCharacterPresets(charPanel, { onApplied: () => runCalculation() });
+    }
+    if (typeof applyCharacterQueryFromSearch === 'function') {
+        applyCharacterQueryFromSearch(() => runCalculation());
+    }
 
     // DEF note — same as My Damage mode
     const defNote = document.createElement('p');

@@ -586,7 +586,7 @@ function showEventsPage(container) {
                 const imagePath = toRootRelativeAssetPath(event.image);
                 const base = imagePath.replace(/\.webp$/i, '');
                 img.src = imagePath;
-                img.srcset = `${base}-240.webp 240w, ${base}-360.webp 360w, ${imagePath} 480w, ${base}-640.webp 640w`;
+                img.srcset = `${base}-240.webp 240w, ${base}-360.webp 360w, ${imagePath} 480w`;
                 img.sizes = '(max-width: 768px) 30vw, (max-width: 992px) 28vw, 230px';
                 img.onerror = () => {
                     if (img.hasAttribute('srcset')) {

@@ -17,6 +17,8 @@ A free calculator for Dragon Ball Z Dokkan Battle players. Look up any boss's AT
 - **Copy results** in ATK mode — share conditions and results with other players.
 - **Battle HUD UI (Direction A)** — brand-only sticky header, home landing with the dismissible onboarding card and two big links (Browse events / Damage Calculator), event cards with image + stage/enemy counts, compact page headers, segmented Enemy ATK / My Damage control, phase stepper and short contextual hints. Enemy ATK and character DEF inputs show comma thousands separators; Boss Benchmarks reuse the exact Browse events phase-input style on desktop and mobile, with multiple cards per row on desktop.
 - **Scroll memory & keyboard focus** — each visited page remembers its scroll offset (per URL, in `sessionStorage`); browser Back/Forward, breadcrumb links and in-page back buttons restore it instantly and focus the page so arrow keys/PageUp/PageDown/Space work without clicking first.
+- **Saved character + team presets** — the 7 "Your Character" values persist across visits in `localStorage` (`charInput_<id>`); up to 3 team presets can be saved/loaded (`dokkan_char_presets_v1`) from the "Team presets" disclosure on both the boss pages and the Damage Calculator.
+- **Shareable character state** — non-default character values are encoded in shared URLs (`c_ty`, `c_cl`, `c_def`, `c_dr`, `c_tdb`, `c_sd`, `c_pg`, defaults omitted); boss links keep `?phase=` and `?mode=damage`, and the address bar follows character edits.
 - Mobile & desktop friendly: lazy images with explicit dimensions, non-blocking CSS/fonts, no runtime dependencies.
 
 ## How to Use
@@ -108,6 +110,8 @@ config.js → utilities.js → dist/data-obfuscated.js → dist/formulas-obfusca
 | `npm run build-seo-pages` | Generates the static SEO `index.html` pages under `events/` and `damage-calculator/` + `sitemap.xml` (129 pages + 130 sitemap URLs) + `_redirects` (54 single-battle alias redirects) |
 | `npm run new-entry` | Interactive CLI wizard: create/edit events and generate formula stubs |
 | `npm run dokkandb-preview` | Reads the local, manually collected dokkandb.com API dumps in `mock_data/` (no network requests), prints the event/stage/phase/enemy mapping + open gaps, and writes `scripts/output/dokkandb-preview.json` + a ready-to-review stage draft (`scripts/output/dokkandb-<event>-stage<n>-draft.js`). See the DokkanDB Acceptable Use policy in `docs/DEVELOPER_GUIDE.md` |
+| `npm run coverage` | Read-only data coverage report: events/stages/battles/phases without enemies, missing asset files, `TODO` markers, events without `updated` (`-- --strict` exits 1 on gaps) |
+| `npm run resize-images` | Image pipeline (needs Node 20 + `sharp`): re-encodes event `-240/-360` WebP variants from the 480px master and converts enemy thumbs to real WebP (250px, q80). `-- --check` / `-- --dry-run` work without sharp and verify variants/format |
 | `npm run obfuscate` | Regenerates `dist/data-obfuscated.js` and `dist/formulas-obfuscated.js` (runs `generate-og-image` first) |
 | `npm run generate-og-image` | Rebuilds the 1200×630 social preview image |
 | `npm run netlify-build` | Runs `scripts/build-seo-pages.js` (generates clean-route static pages + `sitemap.xml` + `_redirects`) before Netlify publishes the repository root |

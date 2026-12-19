@@ -81,17 +81,30 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
     // Create phase-level damage calculator (mode toggle + character inputs)
     // damageResultsSection is appended after enemyFormsContainer so the flow is:
     //   set character → fill enemy inputs → see damage results at bottom
-    const { damageResultsSection } = createPhaseDamageCalculator(container, (mode) => {
+    const withCharState = url => (typeof withCharacterQuery === 'function' ? withCharacterQuery(url) : url);
+    const { damageResultsSection, charInputsSection } = createPhaseDamageCalculator(container, (mode) => {
         if (!activePhaseId && phaseId) activePhaseId = phaseId;
-        replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, activePhaseId,
-            mode === 'damage' ? { mode: 'damage' } : null));
+        replaceCurrentUrl(withCharState(buildPageUrl('enemies', eventId, stageId, battle.id, activePhaseId,
+            mode === 'damage' ? { mode: 'damage' } : null)));
     }, initialMode, {
-        getShareUrl: () => buildPageUrl(
+        getShareUrl: () => withCharState(buildPageUrl(
             'enemies', eventId, stageId, battle.id,
             activePhaseId || phaseId || (battle.phases[0] && battle.phases[0].id),
             { mode: 'damage' }
-        ),
+        )),
     });
+
+    // Shareable character state: apply c_* params from the URL on load and keep
+    // the address bar in sync while the character fields are edited.
+    if (typeof applyCharacterQueryFromSearch === 'function') applyCharacterQueryFromSearch();
+    if (charInputsSection && typeof withCharacterQuery === 'function') {
+        const syncCharUrl = (typeof debounce === 'function' ? debounce : (fn => fn))(() => {
+            replaceCurrentUrl(withCharState(buildPageUrl('enemies', eventId, stageId, battle.id, activePhaseId,
+                AppConfig.getMode() === 'damage' ? { mode: 'damage' } : null)));
+        }, 400);
+        charInputsSection.addEventListener('input', syncCharUrl);
+        charInputsSection.addEventListener('change', syncCharUrl);
+    }
 
     // Create phase selection tabs (single row layout)
     const enemyFormsContainer = document.createElement('div');
@@ -170,7 +183,9 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
                 // Keep the phase in the URL so reloads/shared links reopen it
                 activePhaseId = phase.id;
                 NavigationState.update({ currentPhaseId: phase.id });
-                replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, phase.id, modeUrlOptions()));
+                replaceCurrentUrl(typeof withCharacterQuery === 'function'
+                    ? withCharacterQuery(buildPageUrl('enemies', eventId, stageId, battle.id, phase.id, modeUrlOptions()))
+                    : buildPageUrl('enemies', eventId, stageId, battle.id, phase.id, modeUrlOptions()));
                 
                 // Update content with smooth animation
                 const formsContainer = document.getElementById('enemy-forms-container');
@@ -225,7 +240,9 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
         activePhaseId = initialPhase.id;
         NavigationState.update({ currentPhaseId: initialPhase.id });
         displayEnemiesForPhase(enemyFormsContainer, initialPhase, battle.phases.length);
-        replaceCurrentUrl(buildPageUrl('enemies', eventId, stageId, battle.id, initialPhase.id, modeUrlOptions()));
+        replaceCurrentUrl(typeof withCharacterQuery === 'function'
+            ? withCharacterQuery(buildPageUrl('enemies', eventId, stageId, battle.id, initialPhase.id, modeUrlOptions()))
+            : buildPageUrl('enemies', eventId, stageId, battle.id, initialPhase.id, modeUrlOptions()));
         if (phaseId && initialPhase.id !== battle.phases[0].id) {
             phaseTabsContainer.querySelectorAll('.phase-tab').forEach(tab => {
                 const active = tab.dataset.phaseId === initialPhase.id;
@@ -724,6 +741,9 @@ function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk
     // Shared character panel (same fields, ids and persistence as the Damage Calculator)
     renderCharacterInputs(charInputsGrid);
     charInputsSection.appendChild(charInputsGrid);
+    if (typeof appendCharacterPresets === 'function') {
+        appendCharacterPresets(charInputsSection);
+    }
 
     // DEF note — always visible in damage mode
     const defNote = document.createElement('p');

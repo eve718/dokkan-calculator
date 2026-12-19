@@ -17,6 +17,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 
 const registry = new Map();          // id -> element
 const sessionStorageMap = new Map();
+const localStorageMap = new Map();
 const winListeners = {};             // window-level listeners (scroll)
 function EventCtor(type, options) {
     this.type = type;
@@ -159,6 +160,11 @@ const sandbox = {
         setItem: (k, v) => sessionStorageMap.set(k, String(v)),
         removeItem: k => sessionStorageMap.delete(k),
     },
+    localStorage: {
+        getItem: k => (localStorageMap.has(k) ? localStorageMap.get(k) : null),
+        setItem: (k, v) => localStorageMap.set(k, String(v)),
+        removeItem: k => localStorageMap.delete(k),
+    },
     navigator: { clipboard: { writeText: async () => {} } },
     setTimeout: () => 0,
     clearTimeout() {},
@@ -248,6 +254,7 @@ function check(name, fn) {
             }).catch(err => {
                 failures++;
                 console.log(`FAIL  ${name}\n      ${err.message}`);
+                if (process.env.DEBUG_STACK) console.log(err.stack);
             }));
             return;
         }
@@ -255,6 +262,7 @@ function check(name, fn) {
     } catch (err) {
         failures++;
         console.log(`FAIL  ${name}\n      ${err.message}`);
+        if (process.env.DEBUG_STACK) console.log(err.stack);
     }
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
@@ -695,6 +703,63 @@ check('validation: DEF with thousands separators parses cleanly and errors stay 
     defense.value = original;
     defense.dispatchEvent(new EventCtor('input'));
     console.log('      (DEF "1,500,000" parses with commas; error stays in the field wrapper)');
+});
+
+check('character state: share params omit defaults; presets save/load via localStorage', () => {
+    localStorageMap.clear();
+    const defense = pageRoot.querySelector('#char_defense');
+    const typeSel = pageRoot.querySelector('#char_type');
+    const drInput = pageRoot.querySelector('#char_damage_reduction');
+    assert(!!defense && !!typeSel && !!drInput, 'character inputs missing');
+    const originalDef = defense.value;
+    const originalType = typeSel.value;
+    const originalDr = drInput.value;
+    // Point the document registry at this page's inputs (global helpers such as
+    // getCharacterShareParams use document.getElementById).
+    defense.id = defense.id;
+    typeSel.id = typeSel.id;
+    drInput.id = drInput.id;
+
+    defense.value = '1500000';
+    defense.dispatchEvent(new EventCtor('input'));
+    typeSel.value = 'TEQ';
+    typeSel.dispatchEvent(new EventCtor('change'));
+
+    const params = JSON.parse(vm.runInContext('JSON.stringify(getCharacterShareParams())', sandbox));
+    assert(params.c_def === '1500000', `DEF must be shared as c_def, got ${JSON.stringify(params)}`);
+    assert(params.c_ty === 'TEQ', `type must be shared as c_ty, got ${JSON.stringify(params)}`);
+    assert(!('c_cl' in params), 'default class must be omitted from the shared URL');
+    const shared = vm.runInContext("withCharacterQuery('/events/1769/17690015/')", sandbox);
+    assert(shared.includes('?c_ty=TEQ') && shared.includes('c_def=1500000'),
+        `share URL must carry c_ty/c_def, got ${shared}`);
+
+    vm.runInContext('saveCharacterPreset(0)', sandbox);
+    const saved = JSON.parse(localStorageMap.get('dokkan_char_presets_v1') || 'null');
+    assert(Array.isArray(saved) && saved[0] && saved[0].values
+        && Number(saved[0].values.char_defense) === 1500000 && saved[0].values.char_type === 'TEQ',
+        `preset slot 1 must be stored in localStorage, got ${JSON.stringify(saved)}`);
+
+    // Change the inputs, then load the preset back.
+    drInput.value = '33';
+    drInput.dispatchEvent(new EventCtor('input'));
+    defense.value = '5';
+    defense.dispatchEvent(new EventCtor('input'));
+    const applied = vm.runInContext('applyCharacterValues(readCharacterPresets()[0].values)', sandbox);
+    assert(applied === true, 'preset apply must report success');
+    assert(String(defense.value).replace(/,/g, '') === '1500000',
+        `preset load must restore DEF, got ${defense.value}`);
+    assert(typeSel.value === 'TEQ', `preset load must restore type, got ${typeSel.value}`);
+    assert(String(drInput.value) === '0', `preset load must restore DR to the saved 0, got ${drInput.value}`);
+
+    // Restore the baseline for the following checks.
+    defense.value = originalDef;
+    defense.dispatchEvent(new EventCtor('input'));
+    typeSel.value = originalType;
+    typeSel.dispatchEvent(new EventCtor('change'));
+    drInput.value = originalDr;
+    drInput.dispatchEvent(new EventCtor('input'));
+    localStorageMap.clear();
+    console.log('      (c_def/c_ty share params omit defaults; preset slot save/load works)');
 });
 
 check('benchmarks: switching back to "Recent Events" restores the 10 cards', () => {
@@ -1313,6 +1378,7 @@ let dcStateRootSeq = 0;
 
 function resetDcStateEnvironment(search = '', pathname = '/damage-calculator/') {
     sessionStorageMap.clear();
+    localStorageMap.clear();
     vm.runInContext(`
         damageCalculatorSession.mode = 'manual';
         damageCalculatorSession.benchmarkSection = null;
@@ -1388,6 +1454,7 @@ check('dc state: shared query overrides old session, saves snapshot and normaliz
     const { replaced, initialHistoryState } = resetDcStateEnvironment(
         '?v=1&enemy_atk=1500000&def_lower=25&crit=1&char_type=TEQ&char_class=Extreme&char_defense=45000&char_passive_guard=1'
     );
+    localStorageMap.clear();
     sessionStorageMap.set('dcEnemy_enemy_atk', '999');
     sessionStorageMap.set('dcEnemy_enemy_crit', '__false__');
     sessionStorageMap.set('charInput_char_type', 'AGL');
