@@ -24,14 +24,26 @@ const INFO_ICON_SVG = '<svg class="info-icon" viewBox="0 0 16 16" width="14" hei
 function applyStyleText(element, cssText) {
     if (!element || !element.style || typeof cssText !== 'string') return;
     cssText.split(';').forEach(declaration => {
+        // Split on the FIRST colon: values may contain colons (e.g. url(http://...)).
         const idx = declaration.indexOf(':');
         if (idx === -1) return;
         const prop = declaration.slice(0, idx).trim();
-        const value = declaration.slice(idx + 1).trim();
+        let value = declaration.slice(idx + 1).trim();
         if (!prop || !value) return;
+        // Forward !important through the third setProperty argument, otherwise
+        // the browser would silently drop that declaration.
+        let priority = '';
+        if (/!\s*important\s*$/i.test(value)) {
+            value = value.replace(/!\s*important\s*$/i, '').trim();
+            priority = 'important';
+        }
         try {
-            if (typeof element.style.setProperty === 'function') element.style.setProperty(prop, value);
-            else element.style[prop] = value;
+            if (typeof element.style.setProperty === 'function') {
+                if (priority) element.style.setProperty(prop, value, priority);
+                else element.style.setProperty(prop, value);
+            } else {
+                element.style[prop] = value;
+            }
         } catch (error) { /* ignore invalid declaration */ }
     });
 }

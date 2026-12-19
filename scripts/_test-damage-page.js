@@ -861,6 +861,31 @@ check('survive badge: empty/zero/invalid Team HP falls back to the hint; SAFE/DA
     console.log('      (HP 0/invalid -> hint; KO/DANGER/SAFE thresholds; shared link leaves dokkan_team_hp)');
 });
 
+check('utilities: applyStyleText splits on the first colon and forwards !important', () => {
+    sandbox.__styleCalls = [];
+    vm.runInContext(`applyStyleText({
+        style: { setProperty: function (prop, value, priority) { __styleCalls.push([prop, value, priority || '']); } }
+    }, 'color:red; background:url(http://example.test/a:b); font-weight:700 !important;');`, sandbox);
+    const calls = sandbox.__styleCalls || [];
+    assert(calls.length === 3, `expected 3 declarations, got ${JSON.stringify(calls)}`);
+    assert(calls[0][0] === 'color' && calls[0][1] === 'red' && calls[0][2] === '',
+        `plain declaration mismatch: ${JSON.stringify(calls[0])}`);
+    assert(calls[1][0] === 'background' && calls[1][1] === 'url(http://example.test/a:b)',
+        `value with inner colons must survive the split: ${JSON.stringify(calls[1])}`);
+    assert(calls[2][0] === 'font-weight' && calls[2][1] === '700' && calls[2][2] === 'important',
+        `!important must be forwarded as the third argument: ${JSON.stringify(calls[2])}`);
+
+    // Fallback path (no setProperty, as in the DOM shim): plain property assign.
+    const fallback = { style: {} };
+    sandbox.__fallbackEl = fallback;
+    vm.runInContext('applyStyleText(__fallbackEl, "color:blue; margin-top:4px !important");', sandbox);
+    assert(fallback.style.color === 'blue' && fallback.style['margin-top'] === '4px',
+        `fallback must strip the !important marker and assign plain properties: ${JSON.stringify(fallback.style)}`);
+    delete sandbox.__styleCalls;
+    delete sandbox.__fallbackEl;
+    console.log('      (first-colon split, URL colons kept, !important -> setProperty priority)');
+});
+
 check('benchmarks: switching back to "Recent Events" restores the 10 cards', () => {
     const subtabs = childrenByClass(findByClass(pageRoot, 'dc-subtabs'), 'dc-subtab');
     subtabs[0].dispatchEvent(new EventCtor('click'));
