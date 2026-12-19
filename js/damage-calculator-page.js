@@ -568,8 +568,10 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
     if (typeof appendCharacterPresets === 'function') {
         appendCharacterPresets(charPanel, { onApplied: () => runCalculation() });
     }
-    if (typeof applyCharacterQueryFromSearch === 'function') {
-        applyCharacterQueryFromSearch(() => runCalculation());
+    if (typeof applyCharacterQueryFromSearch === 'function'
+        && applyCharacterQueryFromSearch(() => runCalculation())
+        && typeof showSharedCharacterNotice === 'function') {
+        showSharedCharacterNotice(charPanel);
     }
 
     // DEF note — same as My Damage mode

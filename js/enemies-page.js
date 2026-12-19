@@ -96,7 +96,11 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
 
     // Shareable character state: apply c_* params from the URL on load and keep
     // the address bar in sync while the character fields are edited.
-    if (typeof applyCharacterQueryFromSearch === 'function') applyCharacterQueryFromSearch();
+    if (typeof applyCharacterQueryFromSearch === 'function' && applyCharacterQueryFromSearch()) {
+        if (charInputsSection && typeof showSharedCharacterNotice === 'function') {
+            showSharedCharacterNotice(charInputsSection);
+        }
+    }
     if (charInputsSection && typeof withCharacterQuery === 'function') {
         const syncCharUrl = (typeof debounce === 'function' ? debounce : (fn => fn))(() => {
             replaceCurrentUrl(withCharState(buildPageUrl('enemies', eventId, stageId, battle.id, activePhaseId,
@@ -331,6 +335,14 @@ function displayEnemiesForPhase(container, phase, totalPhases = 1) {
 
     // Clear previous content
     container.innerHTML = '';
+
+    // Fresh phase render: drop the cached strongest-hit bounds of this phase.
+    if (Array.isArray(phase.enemies) && typeof phaseDamageUpperBounds !== 'undefined') {
+        phase.enemies.forEach(enemy => {
+            if (enemy && enemy.id && typeof deleteEnemyDamageBound === 'function') deleteEnemyDamageBound(enemy.id);
+            else if (enemy && enemy.id) delete phaseDamageUpperBounds[enemy.id];
+        });
+    }
 
     // Clear the shared damage results panel so stale enemy blocks don't linger
     const sharedDamageResults = document.getElementById('damage-results-section')
@@ -750,6 +762,9 @@ function createPhaseDamageCalculator(container, onModeChange, initialMode = 'atk
     defNote.className = 'helper-note';
     defNote.innerHTML = '<span style="color:var(--color-accent);display:inline-flex;vertical-align:middle;margin-right:4px">' + INFO_ICON_SVG + '</span> The defense shown in battle is not always accurate. Calculate yours at <a href="https://dokkanstats.com/en/defcalculator/" target="_blank" rel="noopener noreferrer">dokkanstats.com</a>.';
     charInputsSection.appendChild(defNote);
+    if (typeof createSurvivePanel === 'function') {
+        charInputsSection.appendChild(createSurvivePanel());
+    }
 
     damageCalcContainer.appendChild(charInputsSection);
 

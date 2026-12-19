@@ -334,6 +334,7 @@ function calculateDamage(enemy, enemyFormElement) {
     }
 
     displayDamageResults(enemy, damageResults, enemyAtkResults);
+    updatePhaseDamageExtras(enemy, damageResults);
 }
 
 /**
@@ -483,6 +484,158 @@ function displayDamageResults(enemy, damageResults, enemyAtkResults) {
     enemyResultDiv.innerHTML = '';
     enemyResultDiv.appendChild(nameEl);
     enemyResultDiv.appendChild(valuesGrid);
+}
+
+// ── My Damage extras: sticky summary bar + "Can I Survive?" badge ──────────
+const phaseDamageUpperBounds = {};   // enemyId -> highest single-hit damage (upper bound)
+const TEAM_HP_STORAGE_KEY = 'dokkan_team_hp';
+
+/** Upper bound of one damage result entry ({ min, max } or number; 'DD' = 0-99). */
+function damageUpperBound(value) {
+    const num = item => {
+        if (item === 'DD') return 99;
+        const n = Number(item);
+        return isNaN(n) ? 0 : n;
+    };
+    if (value && typeof value === 'object') return Math.max(num(value.max), num(value.min));
+    return num(value);
+}
+
+function getPhaseEnemyIds(enemy) {
+    const phase = typeof findPhaseByEnemyId === 'function' ? findPhaseByEnemyId(enemy.id) : null;
+    if (phase && Array.isArray(phase.enemies) && phase.enemies.length) return phase.enemies.map(item => item.id);
+    return [enemy.id];
+}
+
+function readTeamHpValue() {
+    const input = document.getElementById('team_hp');
+    if (!input) return 0;
+    const value = parseNumericInput(input.value);
+    return isNaN(value) || value < 0 ? 0 : value;
+}
+
+/** Sticky bottom bar (mobile) with each enemy's strongest hit for the phase. */
+function updateStickyDamageBar(enemyIds) {
+    if (typeof document === 'undefined' || !document.body) return;
+    let bar = document.getElementById('sticky-damage-bar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'sticky-damage-bar';
+        bar.className = 'sticky-damage-bar';
+        bar.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(bar);
+    }
+    const chips = [];
+    if (AppConfig.getMode() === 'damage') {
+        enemyIds.forEach(id => {
+            const enemy = findEnemyById(id);
+            const upper = phaseDamageUpperBounds[id] || 0;
+            if (enemy && upper > 0) chips.push(`${enemy.name}: ${formatNumber(upper)} DMG`);
+        });
+    }
+    bar.textContent = chips.join(' · ');
+    if (bar.classList) {
+        if (chips.length) bar.classList.add('visible');
+        else bar.classList.remove('visible');
+    }
+}
+
+/** SAFE / DANGER / KO verdict vs the strongest single hit of the phase. */
+function updateSurviveBadge(enemyIds) {
+    const badge = document.getElementById('survive-badge');
+    if (!badge) return;
+    const hp = readTeamHpValue();
+    let maxHit = 0;
+    enemyIds.forEach(id => { maxHit = Math.max(maxHit, phaseDamageUpperBounds[id] || 0); });
+    if (hp <= 0) {
+        badge.className = 'survive-badge idle';
+        badge.textContent = 'Enter Team HP to see if you survive the strongest hit.';
+        return;
+    }
+    const pct = Math.round((maxHit / hp) * 100);
+    let verdict = 'SAFE';
+    let cls = 'safe';
+    if (maxHit >= hp) { verdict = 'KO'; cls = 'ko'; }
+    else if (maxHit >= hp * 0.5) { verdict = 'DANGER'; cls = 'danger'; }
+    badge.className = 'survive-badge ' + cls;
+    badge.textContent = verdict + ' — strongest hit ' + formatNumber(maxHit) + ' vs ' + formatNumber(hp) + ' HP (' + pct + '%)';
+}
+
+function updatePhaseDamageExtras(enemy, damageResults) {
+    let maxHit = 0;
+    Object.keys(damageResults || {}).forEach(key => {
+        if (key.charAt(0) === '_') return;
+        maxHit = Math.max(maxHit, damageUpperBound(damageResults[key]));
+    });
+    phaseDamageUpperBounds[enemy.id] = maxHit;
+    const ids = getPhaseEnemyIds(enemy);
+    updateStickyDamageBar(ids);
+    updateSurviveBadge(ids);
+}
+
+/** Recompute the sticky bar + badge for the enemy forms currently in the DOM. */
+function refreshPhaseDamageExtrasFromDom() {
+    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+    const ids = [];
+    const forms = document.querySelectorAll('[id^="enemy-form-"]');
+    Array.prototype.forEach.call(forms || [], form => ids.push(String(form.id).replace('enemy-form-', '')));
+    const targetIds = ids.length ? ids : Object.keys(phaseDamageUpperBounds);
+    updateStickyDamageBar(targetIds);
+    updateSurviveBadge(targetIds);
+}
+
+/** "Can I Survive?" panel: optional Team HP input + verdict badge. */
+function createSurvivePanel() {
+    const panel = document.createElement('div');
+    panel.className = 'survive-panel';
+    panel.id = 'survive-panel';
+
+    const heading = document.createElement('p');
+    heading.className = 'section-label';
+    heading.textContent = 'Can I Survive? (optional)';
+    panel.appendChild(heading);
+
+    const row = document.createElement('div');
+    row.className = 'survive-row';
+    const label = document.createElement('label');
+    label.htmlFor = 'team_hp';
+    label.textContent = 'Team HP';
+    row.appendChild(label);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'team_hp';
+    input.inputMode = 'numeric';
+    input.placeholder = 'e.g. 9,000,000';
+    input.setAttribute('autocomplete', 'off');
+    try {
+        if (typeof localStorage !== 'undefined' && localStorage) {
+            const stored = localStorage.getItem(TEAM_HP_STORAGE_KEY);
+            if (stored) input.value = stored;
+        }
+    } catch (error) { /* ignore */ }
+    if (typeof bindThousandsFormatting === 'function') bindThousandsFormatting(input);
+    row.appendChild(input);
+    panel.appendChild(row);
+
+    const badge = document.createElement('p');
+    badge.id = 'survive-badge';
+    badge.className = 'survive-badge idle';
+    badge.setAttribute('role', 'status');
+    badge.textContent = 'Enter Team HP to see if you survive the strongest hit.';
+    panel.appendChild(badge);
+
+    const persistAndRefresh = () => {
+        try {
+            if (typeof localStorage !== 'undefined' && localStorage) {
+                localStorage.setItem(TEAM_HP_STORAGE_KEY, String(input.value || ''));
+            }
+        } catch (error) { /* ignore */ }
+        refreshPhaseDamageExtrasFromDom();
+    };
+    input.addEventListener('input', persistAndRefresh);
+    input.addEventListener('change', persistAndRefresh);
+    return panel;
 }
 
 /**

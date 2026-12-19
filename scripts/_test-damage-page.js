@@ -762,6 +762,46 @@ check('character state: share params omit defaults; presets save/load via localS
     console.log('      (c_def/c_ty share params omit defaults; preset slot save/load works)');
 });
 
+check('character state: shared links sanitize c_* and never overwrite localStorage', () => {
+    localStorageMap.clear();
+    const defense = pageRoot.querySelector('#char_defense');
+    const typeSel = pageRoot.querySelector('#char_type');
+    const drInput = pageRoot.querySelector('#char_damage_reduction');
+    const advanced = findByClass(pageRoot, 'char-advanced');
+    assert(!!defense && !!typeSel && !!drInput, 'character inputs missing');
+    assert(!!advanced, 'Advanced modifiers disclosure missing');
+    const originalDef = defense.value;
+    const originalType = typeSel.value;
+    const originalDr = drInput.value;
+    defense.id = defense.id;
+    typeSel.id = typeSel.id;
+    drInput.id = drInput.id;
+
+    try {
+        localStorageMap.set('charInput_char_defense', '777');
+        const applied = vm.runInContext(
+            "applyCharacterValues({ char_type: 'FOO', char_damage_reduction: '9999', char_defense: '1,500,000' }, null, { persist: false })",
+            sandbox);
+        assert(applied === true, 'valid shared values must apply');
+        assert(typeSel.value !== 'FOO', `unknown select option must be ignored, got ${typeSel.value}`);
+        assert(String(drInput.value) === '100', `shared DR must be clamped to 100, got ${drInput.value}`);
+        assert(String(defense.value).replace(/,/g, '') === '1500000', `shared DEF must apply, got ${defense.value}`);
+        assert(localStorageMap.get('charInput_char_defense') === '777',
+            'shared link must not overwrite saved localStorage values');
+        assert(advanced.open === true, 'advanced modifiers must open when a non-default advanced value applies');
+    } finally {
+        // Always restore the baseline for later checks.
+        localStorageMap.clear();
+        defense.value = originalDef;
+        defense.dispatchEvent(new EventCtor('input'));
+        typeSel.value = originalType;
+        typeSel.dispatchEvent(new EventCtor('change'));
+        drInput.value = originalDr;
+        drInput.dispatchEvent(new EventCtor('input'));
+    }
+    console.log('      (c_* whitelist/clamp; localStorage untouched by shared links; advanced auto-opens)');
+});
+
 check('benchmarks: switching back to "Recent Events" restores the 10 cards', () => {
     const subtabs = childrenByClass(findByClass(pageRoot, 'dc-subtabs'), 'dc-subtab');
     subtabs[0].dispatchEvent(new EventCtor('click'));

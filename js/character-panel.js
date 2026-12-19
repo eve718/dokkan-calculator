@@ -30,6 +30,11 @@ const CHARACTER_INPUT_IDS = CHARACTER_FIELDS.map(field => field.id);
 
 const CHARACTER_PRESETS_KEY = 'dokkan_char_presets_v1';
 const CHARACTER_PRESET_SLOTS = 3;
+// Always-visible fields; the other four live behind "Advanced modifiers".
+const CHARACTER_BASE_FIELD_IDS = ['char_type', 'char_class', 'char_defense'];
+// While a shared link is applied we must not overwrite the visitor's own
+// saved values (localStorage) with someone else's stats.
+let suppressCharacterPersist = false;
 const CHARACTER_SHARE_PARAMS = [
     { fieldId: 'char_type', param: 'c_ty' },
     { fieldId: 'char_class', param: 'c_cl' },
@@ -71,6 +76,7 @@ function getStoredCharacterValue(inputId, fallback) {
 /** Persist a character input element's value (localStorage, session fallback). */
 function storeCharacterValue(inputElement) {
     if (!inputElement || !inputElement.id) return;
+    if (suppressCharacterPersist) return;
     const value = inputElement.type === 'checkbox'
         ? (inputElement.checked ? '__true__' : '__false__')
         : inputElement.value;
@@ -137,6 +143,27 @@ function createCharacterTooltip(text) {
 function renderCharacterInputs(grid) {
     const elements = {};
     if (!grid) return elements;
+
+    // Progressive disclosure: Type / Class / DEF stay visible; the four
+    // advanced modifiers live in a <details> that spans the whole grid.
+    let advancedDetails = null;
+    let advancedGrid = null;
+    const hostFor = field => {
+        if (CHARACTER_BASE_FIELD_IDS.indexOf(field.id) !== -1) return grid;
+        if (!advancedDetails) {
+            advancedDetails = document.createElement('details');
+            advancedDetails.className = 'char-advanced';
+            advancedDetails.id = 'char-advanced-details';
+            const summary = document.createElement('summary');
+            summary.textContent = 'Advanced modifiers';
+            advancedDetails.appendChild(summary);
+            advancedGrid = document.createElement('div');
+            advancedGrid.className = 'char-advanced-grid';
+            advancedDetails.appendChild(advancedGrid);
+            grid.appendChild(advancedDetails);
+        }
+        return advancedGrid;
+    };
 
     CHARACTER_FIELDS.forEach(field => {
         const storedVal = getStoredCharacterValue(field.id, field.default);
@@ -241,7 +268,7 @@ function renderCharacterInputs(grid) {
             inputGroup.appendChild(inputEl);
             inputGroup.appendChild(track);
             inputGroup.appendChild(label);
-            grid.appendChild(inputGroup);
+            hostFor(field).appendChild(inputGroup);
             elements[field.id] = inputEl;
             return;
         } else {
@@ -270,11 +297,73 @@ function renderCharacterInputs(grid) {
             inputGroup.appendChild(inputEl);
         }
 
-        grid.appendChild(inputGroup);
+        hostFor(field).appendChild(inputGroup);
         elements[field.id] = inputEl;
     });
 
+    // Open the advanced section when any advanced modifier is non-default
+    // (persisted values, presets and later shared links).
+    if (advancedDetails) {
+        const hasAdvancedValue = CHARACTER_FIELDS.some(field =>
+            CHARACTER_BASE_FIELD_IDS.indexOf(field.id) === -1
+            && !isCharacterFieldDefault(field, getStoredCharacterValue(field.id, field.default)));
+        if (hasAdvancedValue) advancedDetails.open = true;
+    }
+
     return elements;
+}
+
+/** True when a field value equals its default (used to omit URL params / open details). */
+function isCharacterFieldDefault(field, value) {
+    if (!field) return true;
+    if (field.type === 'checkbox') return !!value === !!field.default;
+    if (field.type === 'number') {
+        const num = parseFloat(String(value).replace(/,/g, ''));
+        return isNaN(num) || num === parseFloat(String(field.default));
+    }
+    return String(value) === String(field.default);
+}
+
+/** Open any rendered "Advanced modifiers" disclosure when an advanced input is non-default. */
+function openAdvancedCharacterFieldsIfNeeded() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    try {
+        // Walk up from an advanced input to its own disclosure (works even when
+        // several panels exist in the document / test shim).
+        const probe = document.getElementById('char_damage_reduction')
+            || document.getElementById('char_stacked_def')
+            || document.getElementById('char_type_def_boost')
+            || document.getElementById('char_passive_guard');
+        if (!probe) return;
+        let node = probe.parentElement;
+        let details = null;
+        while (node) {
+            const classes = String(node.className || '').split(/\s+/);
+            if (classes.indexOf('char-advanced') !== -1) { details = node; break; }
+            node = node.parentElement;
+        }
+        if (!details) return;
+        const hasAdvancedValue = CHARACTER_FIELDS.some(field => {
+            if (CHARACTER_BASE_FIELD_IDS.indexOf(field.id) !== -1) return false;
+            const el = document.getElementById(field.id);
+            if (!el) return false;
+            const value = field.type === 'checkbox' ? !!el.checked : el.value;
+            return !isCharacterFieldDefault(field, value);
+        });
+        if (hasAdvancedValue) details.open = true;
+    } catch (error) { /* ignore */ }
+}
+
+/** Small notice shown when character stats came from a shared link. */
+function showSharedCharacterNotice(container) {
+    if (!container || typeof document === 'undefined') return null;
+    if (typeof container.querySelector === 'function' && container.querySelector('#char-shared-notice')) return null;
+    const note = document.createElement('p');
+    note.id = 'char-shared-notice';
+    note.className = 'calc-note';
+    note.textContent = 'Character stats loaded from the shared link. Your saved defaults stay untouched until you edit a field.';
+    container.appendChild(note);
+    return note;
 }
 
 /**
@@ -363,35 +452,48 @@ function saveCharacterPreset(slotIndex) {
  * Apply a values map to the character inputs (numeric values clamped to the
  * field range), persist them and dispatch input/change so listeners recalc.
  */
-function applyCharacterValues(values, onApplied) {
+function applyCharacterValues(values, onApplied, options) {
     if (!values || typeof values !== 'object') return false;
+    const opts = options || {};
+    const persist = opts.persist !== false;
     let applied = false;
-    CHARACTER_FIELDS.forEach(field => {
-        const el = document.getElementById(field.id);
-        if (!el || values[field.id] === undefined || values[field.id] === null) return;
-        const raw = values[field.id];
-        if (field.type === 'checkbox') {
-            el.checked = raw === true || raw === 'true' || raw === '__true__' || raw === 1 || raw === '1';
-        } else if (field.type === 'number') {
-            const num = parseFloat(String(raw).replace(/,/g, ''));
-            if (!isNaN(num)) {
+    const previousSuppress = suppressCharacterPersist;
+    if (!persist) suppressCharacterPersist = true;
+    try {
+        CHARACTER_FIELDS.forEach(field => {
+            const el = document.getElementById(field.id);
+            if (!el || values[field.id] === undefined || values[field.id] === null) return;
+            const raw = values[field.id];
+            if (field.type === 'checkbox') {
+                el.checked = raw === true || raw === 'true' || raw === '__true__' || raw === 1 || raw === '1';
+            } else if (field.type === 'select') {
+                // Whitelist: ignore crafted/unknown option values.
+                const option = String(raw);
+                if (!Array.isArray(field.options) || field.options.indexOf(option) === -1) return;
+                el.value = option;
+            } else if (field.type === 'number') {
+                const num = parseFloat(String(raw).replace(/,/g, ''));
+                if (isNaN(num)) return; // ignore non-numeric values
                 const lo = field.min === undefined ? 0 : field.min;
                 const hi = (field.max === undefined || field.max === null) ? Infinity : field.max;
                 el.value = String(Math.min(Math.max(num, lo), hi));
             } else {
                 el.value = String(raw);
             }
-        } else {
-            el.value = String(raw);
-        }
-        applied = true;
-        if (typeof storeCharacterValue === 'function') storeCharacterValue(el);
-        if (typeof Event === 'function') {
-            const eventName = (el.type === 'checkbox' || el.tagName === 'SELECT') ? 'change' : 'input';
-            try { el.dispatchEvent(new Event(eventName, { bubbles: true })); } catch (error) { /* ignore */ }
-        }
-    });
-    if (applied && typeof onApplied === 'function') onApplied();
+            applied = true;
+            if (persist && typeof storeCharacterValue === 'function') storeCharacterValue(el);
+            if (typeof Event === 'function') {
+                const eventName = (el.type === 'checkbox' || el.tagName === 'SELECT') ? 'change' : 'input';
+                try { el.dispatchEvent(new Event(eventName, { bubbles: true })); } catch (error) { /* ignore */ }
+            }
+        });
+    } finally {
+        suppressCharacterPersist = previousSuppress;
+    }
+    if (applied) {
+        if (typeof openAdvancedCharacterFieldsIfNeeded === 'function') openAdvancedCharacterFieldsIfNeeded();
+        if (typeof onApplied === 'function') onApplied();
+    }
     return applied;
 }
 
@@ -450,7 +552,9 @@ function applyCharacterQueryFromSearch(onApplied) {
         values[fieldId] = params.get(param);
     });
     if (!found) return false;
-    return applyCharacterValues(values, onApplied);
+    // Shared-link values apply to this view only: never overwrite the visitor's
+    // own saved character values.
+    return applyCharacterValues(values, onApplied, { persist: false });
 }
 
 /**

@@ -1,0 +1,47 @@
+name: Resize images
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit the resized images back to main"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  resize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dev dependencies (sharp)
+        run: npm ci
+      - name: Run image pipeline
+        run: npm run resize-images
+      - name: Report changes
+        run: git status --short && git diff --stat
+      - name: Commit and push
+        if: ${{ inputs.commit }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add images
+          if git diff --cached --quiet; then
+            echo "No image changes"
+            exit 0
+          fi
+          git commit -m "chore(images): regenerate WebP variants and enemy thumbs"
+          git push
+      - name: Upload resized images artifact
+        if: ${{ !inputs.commit }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: resized-images
+          path: images/
+          retention-days: 7
