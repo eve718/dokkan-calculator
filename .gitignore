@@ -22,7 +22,9 @@ scripts/output/
 # Generated static SEO pages (rebuilt by npm run build-seo-pages / netlify-build)
 /events/
 /damage-calculator/
+/report/
 /_redirects
+/404.html
 
 # Local raw JSON dumps (collected by hand, not used at runtime)
 mock_data/

@@ -122,50 +122,154 @@ function calculateATK(enemy, enemyFormElement) {
 }
 
 /**
- * Validate and correct a single input value
- * Ensures value is within min/max bounds and updates the DOM
- * @param {HTMLElement} inputElement - Input field to validate
- * @param {number} min - Minimum allowed value
- * @param {number} max - Maximum allowed value
- * @param {number} defaultValue - Value to use if input is empty
- * @param {Function} onRecalc - Recalculation callback (enemy or phase-wide)
+ * Per-field error element: <p class="field-error" role="status"> placed next
+ * to the input and linked with aria-describedby. Validation errors are always
+ * communicated by text + aria-invalid, never by color alone.
+ */
+function getFieldErrorElement(inputEl) {
+    if (!inputEl || !inputEl.parentElement) return null;
+    const errorId = `${inputEl.id || 'field'}-error`;
+    let errorEl = null;
+    try {
+        if (typeof inputEl.parentElement.querySelector === 'function') {
+            errorEl = inputEl.parentElement.querySelector(`#${errorId}`);
+        }
+    } catch (error) { errorEl = null; }
+    if (!errorEl) {
+        errorEl = document.createElement('p');
+        errorEl.className = 'field-error';
+        errorEl.id = errorId;
+        errorEl.setAttribute('role', 'status');
+        errorEl.style.display = 'none';
+        inputEl.parentElement.appendChild(errorEl);
+    }
+    if (typeof inputEl.setAttribute === 'function') {
+        inputEl.setAttribute('aria-describedby', errorId);
+    }
+    return errorEl;
+}
+
+/** Show or clear the accessible inline error for a numeric input. */
+function renderFieldError(inputEl, message) {
+    if (!inputEl) return;
+    const errorEl = getFieldErrorElement(inputEl);
+    if (typeof inputEl.setAttribute === 'function') {
+        if (message) {
+            inputEl.setAttribute('aria-invalid', 'true');
+        } else if (typeof inputEl.removeAttribute === 'function') {
+            inputEl.removeAttribute('aria-invalid');
+        } else {
+            inputEl.setAttribute('aria-invalid', 'false');
+        }
+    }
+    inputEl.style.borderColor = message
+        ? AppConfig.inputValidation.errorBorderColor
+        : AppConfig.inputValidation.normalBorderColor;
+    if (errorEl) {
+        errorEl.textContent = message || '';
+        errorEl.style.display = message ? '' : 'none';
+    }
+}
+
+function describeValidRange(min, max) {
+    const hi = Number.isFinite(max) ? max : '∞';
+    return `Enter a number between ${min} and ${hi}.`;
+}
+
+/**
+ * Clamp a numeric input into [min, max] and clear its error. Empty or
+ * non-numeric values fall back to the placeholder/default.
+ */
+function clampInputToRange(inputEl, min, max, defaultValue, onAfter) {
+    if (!inputEl) return;
+    const raw = String(inputEl.value == null ? '' : inputEl.value).trim();
+    if (raw === '') {
+        renderFieldError(inputEl, '');
+        if (typeof onAfter === 'function') onAfter();
+        return;
+    }
+    const value = parseNumericInput(raw);
+    if (isNaN(value)) {
+        inputEl.value = '';
+        renderFieldError(inputEl, '');
+        if (typeof onAfter === 'function') onAfter();
+        return;
+    }
+    if (value < min) {
+        inputEl.value = (min === defaultValue) ? '' : String(min);
+    } else if (value > max) {
+        inputEl.value = (max === defaultValue) ? '' : String(max);
+    }
+    renderFieldError(inputEl, '');
+    if (typeof onAfter === 'function') onAfter();
+}
+
+/**
+ * Validate and correct a single input value (clamp + recalc).
+ * Kept as a public helper; new code uses bindRangeValidation().
  */
 function validateAndCorrectInput(inputElement, min, max, defaultValue, onRecalc) {
     if (!inputElement || typeof onRecalc !== 'function') {
         console.error('validateAndCorrectInput: missing required parameters');
         return;
     }
+    clampInputToRange(inputElement, min, max, defaultValue, onRecalc);
+}
 
-    let value = inputElement.value.trim();
+/**
+ * Unified range validation for every numeric field (enemy, phase-wide,
+ * character panel, Damage Calculator):
+ *  - valid value -> clears the error and calls onValid()
+ *  - invalid / out of range -> accessible inline error (visible text +
+ *    aria-invalid), no recalculation, then the value is clamped after the
+ *    correction delay or on blur/change.
+ */
+function bindRangeValidation(inputEl, options) {
+    if (!inputEl) return;
+    const opts = options || {};
+    const min = opts.min === undefined ? 0 : opts.min;
+    const max = opts.max === undefined ? Infinity : opts.max;
+    const defaultValue = opts.defaultValue === undefined ? 0 : opts.defaultValue;
+    const onValid = typeof opts.onValid === 'function' ? opts.onValid : () => {};
+    let correctionTimer = null;
 
-    // Handle empty input
-    if (value === '') {
-        inputElement.style.borderColor = AppConfig.inputValidation.normalBorderColor;
-        onRecalc();
-        return;
-    }
+    const cancelTimer = () => {
+        if (correctionTimer !== null) {
+            AppConfig.clearLiveTimeout(correctionTimer);
+            correctionTimer = null;
+        }
+    };
 
-    value = parseNumericInput(value);
+    inputEl.addEventListener('input', function () {
+        cancelTimer();
+        const raw = String(this.value == null ? '' : this.value).trim();
+        if (raw === '') {
+            renderFieldError(this, '');
+            onValid();
+            return;
+        }
+        const value = parseNumericInput(raw);
+        if (isNaN(value)) {
+            renderFieldError(this, 'Enter a valid number.');
+        } else if (value < min || value > max) {
+            renderFieldError(this, describeValidRange(min, max));
+        } else {
+            renderFieldError(this, '');
+            onValid();
+            return;
+        }
+        correctionTimer = AppConfig.setLiveTimeout(() => {
+            correctionTimer = null;
+            clampInputToRange(this, min, max, defaultValue, onValid);
+        }, AppConfig.inputCorrectionDelay);
+    });
 
-    // Validate that it's a number
-    if (isNaN(value)) {
-        inputElement.value = '';
-        inputElement.style.borderColor = AppConfig.inputValidation.normalBorderColor;
-        onRecalc();
-        return;
-    }
-
-    // Clamp value to valid range
-    if (value < min) {
-        inputElement.value = (min === defaultValue) ? '' : min;
-    } else if (value > max) {
-        inputElement.value = (max === defaultValue) ? '' : max;
-    }
-    // Note: if value === defaultValue, keep it as-is (user explicitly entered it)
-
-    // Clear error styling and recalculate
-    inputElement.style.borderColor = AppConfig.inputValidation.normalBorderColor;
-    onRecalc();
+    const finish = function () {
+        cancelTimer();
+        clampInputToRange(this, min, max, defaultValue, onValid);
+    };
+    inputEl.addEventListener('blur', finish);
+    inputEl.addEventListener('change', finish);
 }
 
 /**
@@ -298,6 +402,10 @@ function displayDamageResults(enemy, damageResults, enemyAtkResults) {
     if (!enemyResultDiv) {
         enemyResultDiv = document.createElement('div');
         enemyResultDiv.id = `phase-damage-result-${enemy.id}`;
+        // Live region scoped to this enemy's dynamic block (name + values),
+        // not to the whole damage section (which holds static labels too).
+        enemyResultDiv.setAttribute('role', 'status');
+        enemyResultDiv.setAttribute('aria-live', 'polite');
         enemyResultDiv.style.marginBottom = '15px';
         enemyResultDiv.style.padding = '15px';
         enemyResultDiv.style.backgroundColor = 'rgba(255, 71, 87, 0.08)';
@@ -440,43 +548,7 @@ function setupInputValidation(inputField, min, max, defaultValue, onRecalc) {
         return;
     }
 
-    let validationTimeout = null;
-
-    inputField.addEventListener('input', function () {
-        const value = this.value.trim();
-
-        // Clear previous timeout
-        if (validationTimeout !== null) {
-            AppConfig.clearLiveTimeout(validationTimeout);
-            validationTimeout = null;
-        }
-
-        // Empty input: use default and recalculate immediately
-        if (value === '') {
-            this.style.borderColor = AppConfig.inputValidation.normalBorderColor;
-            onRecalc();
-            return;
-        }
-
-        const numValue = parseNumericInput(value);
-
-        // Valid number within range: recalculate immediately
-        if (!isNaN(numValue) && numValue >= min && numValue <= max) {
-            this.style.borderColor = AppConfig.inputValidation.normalBorderColor;
-            onRecalc();
-        } else {
-            // Invalid value: show error styling and schedule correction (page timer)
-            this.style.borderColor = AppConfig.inputValidation.errorBorderColor;
-            validationTimeout = AppConfig.setLiveTimeout(() => {
-                validateAndCorrectInput(this, min, max, defaultValue, onRecalc);
-            }, AppConfig.inputCorrectionDelay);
-        }
-    });
-
-    // Validate when user leaves the field
-    inputField.addEventListener('blur', function () {
-        validateAndCorrectInput(this, min, max, defaultValue, onRecalc);
-    });
+    bindRangeValidation(inputField, { min, max, defaultValue, onValid: onRecalc });
 }
 
 /**
@@ -513,6 +585,25 @@ function setupCharacterInputListeners() {
                 if (enemy) calculateDamage(enemy, form);
             });
         }, 150);
+
+        const fieldDef = (typeof CHARACTER_FIELDS !== 'undefined')
+            ? CHARACTER_FIELDS.find(field => field.id === inputId)
+            : null;
+
+        // Numeric character fields share the unified range validation + clamp
+        // with every other numeric input (visible error text + aria-invalid).
+        if (fieldDef && fieldDef.type === 'number' && typeof bindRangeValidation === 'function') {
+            bindRangeValidation(el, {
+                min: fieldDef.min === undefined ? 0 : fieldDef.min,
+                max: fieldDef.max === undefined ? Infinity : fieldDef.max,
+                defaultValue: fieldDef.default === undefined ? 0 : fieldDef.default,
+                onValid: () => {
+                    saveToSession();
+                    recalcAll();
+                },
+            });
+            return;
+        }
 
         const eventType = (el.type === 'checkbox' || el.tagName === 'SELECT') ? 'change' : 'input';
         el.addEventListener(eventType, () => {
@@ -823,6 +914,14 @@ function renderStandaloneDamageResults(container, results, isCrit) {
     const TYPES   = ['STR', 'PHY', 'INT', 'TEQ', 'AGL'];
     const CLASSES = ['Super', 'Extreme'];
 
+    // Live region scoped to the values table only (label / crit note stay out
+    // so screen readers do not re-announce the whole section on every keystroke).
+    const tableWrap = document.createElement('div');
+    tableWrap.className = 'dc-results-table';
+    tableWrap.setAttribute('role', 'status');
+    tableWrap.setAttribute('aria-live', 'polite');
+    container.appendChild(tableWrap);
+
     // Header
     const header = document.createElement('div');
     header.className = 'dc-table-row dc-table-header';
@@ -832,7 +931,7 @@ function renderStandaloneDamageResults(container, results, isCrit) {
         th.textContent = text;
         header.appendChild(th);
     });
-    container.appendChild(header);
+    tableWrap.appendChild(header);
 
     for (const enemyType of TYPES) {
         // Use the Super relation to colour-code the row (same for both classes vs char type)
@@ -862,6 +961,6 @@ function renderStandaloneDamageResults(container, results, isCrit) {
             row.appendChild(cell);
         }
 
-        container.appendChild(row);
+        tableWrap.appendChild(row);
     }
 }

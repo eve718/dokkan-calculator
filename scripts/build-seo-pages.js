@@ -32,6 +32,15 @@ const BENCHMARKS_URL = '/damage-calculator/benchmarks/';
 const MAX_DESCRIPTION_LENGTH = 158;
 const BASE_KEYWORDS = 'dokkan battle calculator, dokkan boss calculator, dokkan enemy damage, dokkan atk calculator, dokkan damage taken, boss attack damage, dokkan events, dbz dokkan';
 
+// Set by buildSeoPages() from gameData.dataUpdated; rendered in every footer
+// (trust signal: when the data was last updated + link to the report form).
+let SITE_DATA_UPDATED = '';
+
+function footerMetaHtml() {
+    if (!SITE_DATA_UPDATED) return '';
+    return `\n            <p class="footer-meta">Data updated <time datetime="${escapeHtml(SITE_DATA_UPDATED)}">${escapeHtml(SITE_DATA_UPDATED)}</time> · <a href="/report/">Report wrong data</a></p>`;
+}
+
 function escapeHtml(value) {
     return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, ch => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;',
@@ -50,7 +59,22 @@ function formatNumber(value) {
 function clampDescription(text) {
     const clean = String(text || '').replace(/\s+/g, ' ').trim();
     if (clean.length <= MAX_DESCRIPTION_LENGTH) return clean;
-    return clean.slice(0, MAX_DESCRIPTION_LENGTH - 3).replace(/\s+\S*$/, '') + '...';
+    // Cut at a word boundary and close the sentence cleanly (no "..." mid-phrase).
+    return clean.slice(0, MAX_DESCRIPTION_LENGTH - 1).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '') + '.';
+}
+
+/** First candidate that fits the meta description budget as a clean sentence. */
+function pickDescription(candidates) {
+    const list = (Array.isArray(candidates) ? candidates : [candidates]).filter(Boolean);
+    for (const candidate of list) {
+        const clean = String(candidate).replace(/\s+/g, ' ').trim();
+        if (clean && clean.length <= MAX_DESCRIPTION_LENGTH) return clean;
+    }
+    return clampDescription(list[0] || '');
+}
+
+function reportUrl(pagePath, bossName) {
+    return `/report/?page=${encodeURIComponent(pagePath)}&boss=${encodeURIComponent(bossName || '')}`;
 }
 
 function encodeSegment(value) {
@@ -393,16 +417,13 @@ function renderDocument({
     <link rel="icon" type="image/x-icon" href="/images/icons/favicon.ico">
     <link rel="manifest" href="/site.webmanifest">
 
-    <!-- Typography: Inter via Google Fonts (non-render-blocking) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
+    <!-- Typography: Inter self-hosted (no third-party requests) -->
+    <link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/css/fonts.css">
 
     <link rel="stylesheet" href="/css/style.css">
     <link rel="stylesheet" href="/css/theme.css">
-    <link rel="preload" href="/css/responsive.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="/css/responsive.css"></noscript>
+    <link rel="stylesheet" href="/css/responsive.css">
 </head>
 
 <body data-page="${escapeHtml(bodyPage)}">
@@ -412,7 +433,7 @@ function renderDocument({
         <div class="header-inner">
             <a class="brand" href="/" aria-label="Dokkan Battle Enemy Calculator — Home">
                 <span class="brand-mark" aria-hidden="true">DB</span>
-                <h1>Dokkan Battle Enemy Calculator</h1>
+                <span class="brand-name">Dokkan Battle Enemy Calculator</span>
             </a>
         </div>
     </header>
@@ -423,7 +444,7 @@ function renderDocument({
                 ${breadcrumbHtml}
             </nav>
 
-            <div id="content" aria-live="polite" aria-atomic="false">
+            <div id="content">
 ${contentHtml}
             </div>
         </div>
@@ -433,8 +454,8 @@ ${contentHtml}
         <div class="container footer-inner">
             <p class="footer-copyright">Dragon Ball Z Dokkan Battle is a trademark of Bandai Namco
                 Entertainment Inc. This site is not officially affiliated.<br>&copy;
-                <script>document.write(new Date().getFullYear())</script> Dokkan Battle Enemy Calculator.
-                All rights reserved.</p>
+                Dokkan Battle Enemy Calculator.
+                All rights reserved.</p>${footerMetaHtml()}
         </div>
     </footer>
 
@@ -472,10 +493,12 @@ function renderEnemyCard(enemy) {
     <div class="card-content">
         <h4 class="card-title">${escapeHtml(enemy.name)}</h4>
         <p class="card-meta">${escapeHtml(meta || 'Enemy')} · Max ATK ${escapeHtml(formatNumber(enemy.maxAtk))}</p>
+        <div class="table-scroll">
         <table class="seo-atk-table">
             <thead><tr><th>Attack</th><th>ATK</th><th>DEF effect</th></tr></thead>
             <tbody>${rows || '<tr><td colspan="3">No ATK values available.</td></tr>'}</tbody>
         </table>
+        </div>
     </div>
 </article>`;
 }
@@ -658,7 +681,10 @@ function buildStagePage(event, stage) {
     const routePath = stageUrl(event.id, stage.id);
     const battleCount = stage.battles.length;
     const title = `${event.name} – ${stage.name} Boss ATK & Damage`;
-    const description = `${stage.name} in ${event.name}: ${battleCount} battle${battleCount === 1 ? '' : 's'}, ${stage.phaseCount} phase${stage.phaseCount === 1 ? '' : 's'}, boss ATK values and DEF effects for Dokkan Battle damage planning.`;
+    const description = pickDescription([
+        `${stage.name} in ${event.name}: ${battleCount} battle${battleCount === 1 ? '' : 's'}, ${stage.phaseCount} phase${stage.phaseCount === 1 ? '' : 's'}, boss ATK values and DEF effects.`,
+        `${stage.name}: boss ATK values, DEF effects and damage taken — ${battleCount} battle${battleCount === 1 ? '' : 's'}, ${stage.phaseCount} phase${stage.phaseCount === 1 ? '' : 's'}.`,
+    ]);
     const breadcrumbItems = [
         { name: 'Home', url: '/' },
         { name: 'Events', url: EVENTS_URL },
@@ -700,6 +726,7 @@ ${stage.battles.map(battle => renderBattleCard(event, stage, battle)).join('\n')
     ${battleCards}
     ${battleDetails}
     ${renderStaticNote()}
+    <p class="report-data"><a href="${escapeHtml(reportUrl(routePath, stage.name))}">Report wrong data</a></p>
     <p class="seo-cta"><a href="${DAMAGE_CALCULATOR_URL}">Open the Dokkan Battle Damage Calculator →</a></p>
     <section class="seo-about">
         <h2>About ${escapeHtml(stage.name)}</h2>
@@ -722,7 +749,11 @@ ${stage.battles.map(battle => renderBattleCard(event, stage, battle)).join('\n')
 function buildBattlePage(event, stage, battle) {
     const routePath = battleUrl(event.id, stage.id, battle.id);
     const title = `${event.name} – ${stage.name} – ${battle.name} Boss ATK & Damage`;
-    const description = `${battle.name} in ${stage.name} (${event.name}): ${battle.phases.length} phase${battle.phases.length === 1 ? '' : 's'}, ${battle.enemyCount} enemies with ATK values and DEF effects for Dokkan Battle.`;
+    const description = pickDescription([
+        `${battle.name} in ${stage.name} (${event.name}): ${battle.phases.length} phase${battle.phases.length === 1 ? '' : 's'}, ${battle.enemyCount} enemies with ATK values and DEF effects.`,
+        `${battle.name} (${event.name}): boss ATK values, DEF effects — ${battle.phases.length} phase${battle.phases.length === 1 ? '' : 's'}, ${battle.enemyCount} enemies.`,
+        `${battle.name}: boss ATK values, DEF effects and damage taken in ${event.name}.`,
+    ]);
     const breadcrumbItems = [
         { name: 'Home', url: '/' },
         { name: 'Events', url: EVENTS_URL },
@@ -745,6 +776,7 @@ function buildBattlePage(event, stage, battle) {
     <p class="seo-intro">Review every phase, enemy, calculated ATK value and DEF effect for ${escapeHtml(battle.name || 'this battle')} in ${escapeHtml(stage.name)} (${escapeHtml(event.name)}). Open the interactive calculator to change scenario conditions or switch to My Damage.</p>
     ${renderBattleDetails(battle)}
     ${renderStaticNote()}
+    <p class="report-data"><a href="${escapeHtml(reportUrl(routePath, battle.name || 'Battle'))}">Report wrong data</a></p>
     <p class="seo-cta"><a href="${DAMAGE_CALCULATOR_URL}">Open the Dokkan Battle Damage Calculator →</a></p>
     <section class="seo-about">
         <h2>About ${escapeHtml(battle.name || 'this battle')}</h2>
@@ -902,12 +934,35 @@ function getSitemapMeta(routePath) {
     return { changefreq: 'monthly', priority: '0.7' };
 }
 
+function normalizeIsoDate(value) {
+    const text = String(value == null ? '' : value).trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+}
+
+/**
+ * Resolve the sitemap `lastmod` for a route:
+ *   per-event `event.updated` → global `gameData.dataUpdated` → git fallback.
+ * The git fallback only covers data files without an explicit date and must
+ * never make unrelated commits bump every URL: prefer `dataUpdated` / `updated`.
+ */
+function resolveRouteLastmod(routePath, gameData, gitFallback) {
+    const segments = String(routePath || '').split('/').filter(Boolean);
+    if (segments[0] === 'events' && segments.length >= 2) {
+        const event = ((gameData && gameData.events) || [])
+            .find(e => String(e && e.id) === String(segments[1]));
+        const perEvent = normalizeIsoDate(event && event.updated);
+        if (perEvent) return perEvent;
+    }
+    return normalizeIsoDate(gameData && gameData.dataUpdated) || gitFallback;
+}
+
 function buildSitemapXml(routePaths, lastmod) {
+    const resolveLastmod = typeof lastmod === 'function' ? lastmod : () => lastmod;
     const entries = routePaths.map(routePath => {
         const meta = getSitemapMeta(routePath);
         return `    <url>
         <loc>${escapeHtml(`${SITE_URL}${routePath}`)}</loc>
-        <lastmod>${escapeHtml(lastmod)}</lastmod>
+        <lastmod>${escapeHtml(resolveLastmod(routePath))}</lastmod>
         <changefreq>${meta.changefreq}</changefreq>
         <priority>${meta.priority}</priority>
     </url>`;
@@ -951,10 +1006,285 @@ function buildRedirectsText(model) {
     return lines.join('\n') + '\n';
 }
 
+/**
+ * Branded 404 page: Netlify serves it with a real 404 status for unknown
+ * routes. No app scripts (it must stay a simple recovery screen with links
+ * back into the site) and it is excluded from the sitemap.
+ */
+function buildNotFoundPage() {
+    return `<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Page not found – Dokkan Battle Enemy Calculator</title>
+    <meta name="robots" content="noindex, follow">
+    <meta name="theme-color" content="#1a202c">
+
+    <!-- Favicons -->
+    <link rel="icon" type="image/png" href="/images/icons/favicon-32x32.png" sizes="32x32">
+    <link rel="icon" type="image/png" href="/images/icons/favicon-16x16.png" sizes="16x16">
+    <link rel="apple-touch-icon" href="/images/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/x-icon" href="/images/icons/favicon.ico">
+    <link rel="manifest" href="/site.webmanifest">
+
+    <!-- Typography: Inter self-hosted (no third-party requests) -->
+    <link rel="stylesheet" href="/css/fonts.css">
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/responsive.css">
+</head>
+
+<body data-page="not-found">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <header role="banner" class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="/" aria-label="Dokkan Battle Enemy Calculator — Home">
+                <span class="brand-mark" aria-hidden="true">DB</span>
+                <span class="brand-name">Dokkan Battle Enemy Calculator</span>
+            </a>
+        </div>
+    </header>
+
+    <main id="main-content" role="main">
+        <div class="container">
+            <nav id="breadcrumb" class="breadcrumb" aria-label="Page navigation">
+                <a href="/">Home</a> &gt; <span aria-current="page">Page not found</span>
+            </nav>
+
+            <div class="page-error">
+                <h1 class="page-title">Page not found</h1>
+                <p>That URL doesn't match any event, stage, battle or tool on the site. Check the link, or jump straight back to the calculator.</p>
+                <a class="back-button" href="/">← Back to home</a>
+            </div>
+
+            <div class="card-grid">
+                <a class="card" href="/events/">
+                    <div class="card-content">
+                        <h2 class="card-title">Browse Events</h2>
+                        <p class="card-meta">Look up exact boss ATK values by event, stage, battle and phase.</p>
+                    </div>
+                </a>
+                <a class="card" href="/damage-calculator/">
+                    <div class="card-content">
+                        <h2 class="card-title">Damage Calculator</h2>
+                        <p class="card-meta">Test any enemy ATK or compare the hardest bosses with Boss Benchmarks.</p>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </main>
+
+    <footer role="contentinfo" class="site-footer">
+        <div class="container footer-inner">
+            <p class="footer-copyright">Dragon Ball Z Dokkan Battle is a trademark of Bandai Namco
+                Entertainment Inc. This site is not officially affiliated.<br>&copy;
+                Dokkan Battle Enemy Calculator.
+                All rights reserved.</p>${footerMetaHtml()}
+        </div>
+    </footer>
+</body>
+
+</html>
+`;
+}
+
+/**
+ * Static /report/ page (noindex): the single Netlify Form for "Report wrong
+ * data". Netlify's form detection needs the <form data-netlify="true"> in the
+ * static HTML, so it lives only here instead of in all 129 boss pages.
+ * Links like /report/?page=<path>&boss=<name> prefill the fields through
+ * js/report-page.js; a prefilled GitHub issue remains as a fallback.
+ */
+function buildReportPage() {
+    return `<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Report wrong data – Dokkan Battle Enemy Calculator</title>
+    <meta name="robots" content="noindex, follow">
+    <meta name="theme-color" content="#1a202c">
+
+    <!-- Favicons -->
+    <link rel="icon" type="image/png" href="/images/icons/favicon-32x32.png" sizes="32x32">
+    <link rel="icon" type="image/png" href="/images/icons/favicon-16x16.png" sizes="16x16">
+    <link rel="apple-touch-icon" href="/images/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/x-icon" href="/images/icons/favicon.ico">
+    <link rel="manifest" href="/site.webmanifest">
+
+    <!-- Typography: Inter self-hosted (no third-party requests) -->
+    <link rel="stylesheet" href="/css/fonts.css">
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/responsive.css">
+</head>
+
+<body data-page="report">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <header role="banner" class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="/" aria-label="Dokkan Battle Enemy Calculator — Home">
+                <span class="brand-mark" aria-hidden="true">DB</span>
+                <span class="brand-name">Dokkan Battle Enemy Calculator</span>
+            </a>
+        </div>
+    </header>
+
+    <main id="main-content" role="main">
+        <div class="container">
+            <nav id="breadcrumb" class="breadcrumb" aria-label="Page navigation">
+                <a href="/">Home</a> &gt; <span aria-current="page">Report wrong data</span>
+            </nav>
+
+            <div class="page-content seo-static">
+                <a class="back-button" href="/">← Back to Home</a>
+                <header class="page-header">
+                    <h1 class="page-title">Report wrong data</h1>
+                    <p class="page-subtitle">Spotted a wrong ATK value, DEF effect or enemy? Tell us below — no account needed.</p>
+                </header>
+
+                <form name="report-data" method="POST" action="/report/thanks/" data-netlify="true" netlify-honeypot="bot-field" class="report-form">
+                    <input type="hidden" name="form-name" value="report-data">
+                    <p class="report-honeypot" aria-hidden="true">
+                        <label>Leave this field empty: <input name="bot-field" tabindex="-1" autocomplete="off"></label>
+                    </p>
+                    <div class="form-group">
+                        <label for="report-page">Page URL</label>
+                        <input type="text" id="report-page" name="page" placeholder="/events/1769/17690045/176900451/" autocomplete="off">
+                    </div>
+                    <div class="form-group">
+                        <label for="report-boss">Event / Stage / Battle / Enemy</label>
+                        <input type="text" id="report-boss" name="boss" placeholder="Vs. Dabura" autocomplete="off">
+                    </div>
+                    <div class="form-group">
+                        <label for="report-wrong">What is wrong?</label>
+                        <textarea id="report-wrong" name="wrong" rows="4" required placeholder="Super ATK shows 5,200,000 but in game it is ..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="report-evidence">Evidence (optional)</label>
+                        <textarea id="report-evidence" name="evidence" rows="3" placeholder="Screenshot, in-game observation or source"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Send report</button>
+                    <p class="report-note">Reports go to the site maintainer (Netlify Forms). Prefer GitHub? <a id="report-github" href="https://github.com/eve718/dokkan-calculator/issues/new?template=report-data.yml" rel="noopener">Open a prefilled issue →</a></p>
+                </form>
+            </div>
+        </div>
+    </main>
+
+    <footer role="contentinfo" class="site-footer">
+        <div class="container footer-inner">
+            <p class="footer-copyright">Dragon Ball Z Dokkan Battle is a trademark of Bandai Namco
+                Entertainment Inc. This site is not officially affiliated.<br>&copy;
+                Dokkan Battle Enemy Calculator.
+                All rights reserved.</p>${footerMetaHtml()}
+        </div>
+    </footer>
+
+    <script src="/js/report-page.js"></script>
+</body>
+
+</html>
+`;
+}
+
+/**
+ * Confirmation page served by Netlify after the /report/ form POST
+ * (form action="/report/thanks/"). Static, noindex, outside the sitemap.
+ */
+function buildReportThanksPage() {
+    return `<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thanks for the report – Dokkan Battle Enemy Calculator</title>
+    <meta name="robots" content="noindex, follow">
+    <meta name="theme-color" content="#1a202c">
+
+    <!-- Favicons -->
+    <link rel="icon" type="image/png" href="/images/icons/favicon-32x32.png" sizes="32x32">
+    <link rel="icon" type="image/png" href="/images/icons/favicon-16x16.png" sizes="16x16">
+    <link rel="apple-touch-icon" href="/images/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/x-icon" href="/images/icons/favicon.ico">
+    <link rel="manifest" href="/site.webmanifest">
+
+    <!-- Typography: Inter self-hosted (no third-party requests) -->
+    <link rel="stylesheet" href="/css/fonts.css">
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/responsive.css">
+</head>
+
+<body data-page="report-thanks">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <header role="banner" class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="/" aria-label="Dokkan Battle Enemy Calculator — Home">
+                <span class="brand-mark" aria-hidden="true">DB</span>
+                <span class="brand-name">Dokkan Battle Enemy Calculator</span>
+            </a>
+        </div>
+    </header>
+
+    <main id="main-content" role="main">
+        <div class="container">
+            <nav id="breadcrumb" class="breadcrumb" aria-label="Page navigation">
+                <a href="/">Home</a> &gt; <a href="/report/">Report wrong data</a> &gt; <span aria-current="page">Thanks</span>
+            </nav>
+
+            <div class="page-content seo-static">
+                <header class="page-header">
+                    <h1 class="page-title">Thanks — report received</h1>
+                    <p class="page-subtitle">We read every data report and fix the values as soon as they are confirmed.</p>
+                </header>
+                <div class="page-error">
+                    <p>The report was sent. You can close this tab or go back to the calculator.</p>
+                    <a class="back-button" href="/">← Back to home</a>
+                </div>
+                <div class="card-grid">
+                    <a class="card" href="/events/">
+                        <div class="card-content">
+                            <h2 class="card-title">Browse Events</h2>
+                            <p class="card-meta">Look up exact boss ATK values by event, stage, battle and phase.</p>
+                        </div>
+                    </a>
+                    <a class="card" href="/report/">
+                        <div class="card-content">
+                            <h2 class="card-title">Send another report</h2>
+                            <p class="card-meta">Open the report form again for a different boss or value.</p>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer role="contentinfo" class="site-footer">
+        <div class="container footer-inner">
+            <p class="footer-copyright">Dragon Ball Z Dokkan Battle is a trademark of Bandai Namco
+                Entertainment Inc. This site is not officially affiliated.<br>&copy;
+                Dokkan Battle Enemy Calculator.
+                All rights reserved.</p>${footerMetaHtml()}
+        </div>
+    </footer>
+</body>
+
+</html>
+`;
+}
+
 function buildSeoPages(options = {}) {
     const repoRoot = options.root || ROOT;
     const outputRoot = options.outputRoot || repoRoot;
     const { gameData, formulaFunctions } = loadSources(repoRoot);
+    SITE_DATA_UPDATED = normalizeIsoDate(gameData.dataUpdated) || '';
     const model = buildModel(gameData, formulaFunctions);
     const pages = [];
     const counts = {
@@ -1003,11 +1333,13 @@ function buildSeoPages(options = {}) {
         });
     }
 
-    const lastmod = getDataLastmod(repoRoot);
+    const gitLastmod = getDataLastmod(repoRoot);
+    const routeLastmod = routePath => resolveRouteLastmod(routePath, gameData, gitLastmod);
+    const lastmod = routeLastmod('/');
     const sitemapRoutes = ['/', ...pages.map(page => page.routePath)];
     const sitemapPath = path.join(outputRoot, 'sitemap.xml');
     if (options.writeSitemap !== false) {
-        fs.writeFileSync(sitemapPath, buildSitemapXml(sitemapRoutes, lastmod), 'utf8');
+        fs.writeFileSync(sitemapPath, buildSitemapXml(sitemapRoutes, routeLastmod), 'utf8');
     }
 
     const redirectsText = buildRedirectsText(model);
@@ -1015,6 +1347,22 @@ function buildSeoPages(options = {}) {
     const redirectsPath = path.join(outputRoot, '_redirects');
     if (options.writeRedirects !== false) {
         fs.writeFileSync(redirectsPath, redirectsText, 'utf8');
+    }
+
+    const notFoundPath = path.join(outputRoot, '404.html');
+    if (options.writeNotFound !== false) {
+        fs.writeFileSync(notFoundPath, buildNotFoundPage(), 'utf8');
+    }
+
+    const reportPath = path.join(outputRoot, 'report', 'index.html');
+    if (options.writeReport !== false) {
+        fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+        fs.writeFileSync(reportPath, buildReportPage(), 'utf8');
+    }
+    const reportThanksPath = path.join(outputRoot, 'report', 'thanks', 'index.html');
+    if (options.writeReport !== false) {
+        fs.mkdirSync(path.dirname(reportThanksPath), { recursive: true });
+        fs.writeFileSync(reportThanksPath, buildReportThanksPage(), 'utf8');
     }
 
     return {
@@ -1025,6 +1373,9 @@ function buildSeoPages(options = {}) {
         sitemapEntries: sitemapRoutes.length,
         redirectsPath: options.writeRedirects === false ? null : redirectsPath,
         redirectsCount,
+        notFoundPath: options.writeNotFound === false ? null : notFoundPath,
+        reportPath: options.writeReport === false ? null : reportPath,
+        reportThanksPath: options.writeReport === false ? null : reportThanksPath,
         model,
     };
 }
@@ -1037,7 +1388,7 @@ if (require.main === module) {
             `${result.counts.stages} stages, ${result.counts.battles} battles, ` +
             `${result.counts.damageCalculator} damage-calculator [including ${result.counts.benchmarks} benchmarks]) ` +
             `+ sitemap.xml (${result.sitemapEntries} URLs, lastmod ${result.lastmod}) ` +
-            `+ _redirects (${result.redirectsCount} single-battle aliases)`);
+            `+ _redirects (${result.redirectsCount} single-battle aliases) + 404.html + /report/`);
     } catch (error) {
         console.error(`Build failed: ${error && error.stack ? error.stack : error}`);
         process.exit(1);
@@ -1046,9 +1397,13 @@ if (require.main === module) {
 
 module.exports = {
     buildSeoPages,
+    buildNotFoundPage,
+    buildReportPage,
+    buildReportThanksPage,
     buildModel,
     loadSources,
     getDataLastmod,
+    resolveRouteLastmod,
     eventUrl,
     stageUrl,
     battleUrl,

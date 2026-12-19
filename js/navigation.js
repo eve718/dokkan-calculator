@@ -446,8 +446,21 @@ function escapeHtml(text) {
  * (Browse events → /events/, Damage Calculator → /damage-calculator/).
  */
 function showHomePage(container) {
+    // Page heading (same markup/text as the static home content in index.html,
+    // so the hydrated DOM matches the no-JS HTML: single H1 = page title).
+    const header = document.createElement('header');
+    header.className = 'page-header';
+    const title = document.createElement('h1');
+    title.className = 'page-title';
+    title.textContent = 'Dokkan Battle Enemy Calculator';
+    const subtitle = document.createElement('p');
+    subtitle.className = 'page-subtitle';
+    subtitle.textContent = "Look up any boss's ATK values and see exactly how much damage your character takes.";
+    header.appendChild(title);
+    header.appendChild(subtitle);
+    container.appendChild(header);
+
     const welcomeCard = createWelcomeCard(() => navigateTo('events'));
-    if (welcomeCard) container.appendChild(welcomeCard);
 
     const choices = document.createElement('section');
     choices.className = 'home-choices';
@@ -485,6 +498,38 @@ function showHomePage(container) {
         'Open Damage Calculator →'
     ));
     container.appendChild(choices);
+
+    // Onboarding card goes BELOW the two choices: the static home already paints
+    // the choices, so inserting the card above them would push content down
+    // (CLS) on the first visit — which is exactly what Lighthouse measures.
+    if (welcomeCard) container.appendChild(welcomeCard);
+
+    ensureFooterMeta();
+}
+
+/**
+ * Trust line in the footer (data updated + report link). Generated pages carry
+ * it statically; the home page adds it here when missing. No-op when the data
+ * date or the footer container is unavailable (e.g. test DOM shim).
+ */
+function ensureFooterMeta() {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+    if (typeof gameData === 'undefined' || !gameData || !gameData.dataUpdated) return;
+    const footerInner = document.querySelector('.footer-inner');
+    if (!footerInner || (footerInner.querySelector && footerInner.querySelector('.footer-meta'))) return;
+    const meta = document.createElement('p');
+    meta.className = 'footer-meta';
+    meta.appendChild(document.createTextNode('Data updated '));
+    const time = document.createElement('time');
+    time.setAttribute('datetime', String(gameData.dataUpdated));
+    time.textContent = String(gameData.dataUpdated);
+    meta.appendChild(time);
+    meta.appendChild(document.createTextNode(' · '));
+    const link = document.createElement('a');
+    link.href = '/report/';
+    link.textContent = 'Report wrong data';
+    meta.appendChild(link);
+    footerInner.appendChild(meta);
 }
 
 /**
@@ -497,9 +542,9 @@ function showEventsPage(container) {
     // ── Page header + search ─────────────────────────────────────────────────
     const header = document.createElement('div');
     header.className = 'page-header';
-    const title = document.createElement('h2');
+    const title = document.createElement('h1');
     title.className = 'page-title';
-    title.textContent = 'Events';
+    title.textContent = 'Dokkan Battle Events';
     const subtitle = document.createElement('p');
     subtitle.className = 'page-subtitle';
     subtitle.textContent = 'Choose an event to see its stages, battles and bosses.';
@@ -558,7 +603,7 @@ function showEventsPage(container) {
                 card.appendChild(img);
             }
 
-            // Keep the compact stage/enemy count description (no event title).
+            // Same markup as the static event cards: title + stage/enemy count.
             const stageList = Array.isArray(event.stages) ? event.stages : [];
             let enemyCount = 0;
             stageList.forEach(stage => {
@@ -568,10 +613,17 @@ function showEventsPage(container) {
                     });
                 });
             });
-            const metaEl = document.createElement('div');
-            metaEl.className = 'card-meta event-meta';
+            const contentEl = document.createElement('div');
+            contentEl.className = 'card-content';
+            const titleEl = document.createElement('h3');
+            titleEl.className = 'card-title';
+            titleEl.textContent = event.name || 'Event';
+            const metaEl = document.createElement('p');
+            metaEl.className = 'card-meta';
             metaEl.textContent = `${stageList.length} stage${stageList.length === 1 ? '' : 's'} · ${enemyCount} enem${enemyCount === 1 ? 'y' : 'ies'}`;
-            card.appendChild(metaEl);
+            contentEl.appendChild(titleEl);
+            contentEl.appendChild(metaEl);
+            card.appendChild(contentEl);
 
             grid.appendChild(card);
         });
@@ -624,6 +676,8 @@ function createSearchBar(placeholder, onSearch = null, persistState = true) {
     input.type = 'text';
     input.className = 'search-input';
     input.placeholder = placeholder;
+    input.setAttribute('aria-label', placeholder);
+    input.setAttribute('enterkeyhint', 'search');
     // Persist the query across page navigation: pre-fill the last search and
     // keep NavigationState updated on every keystroke, so re-rendered pages
     // (which rebuild the search bar) restore both the text and its filter.
@@ -717,7 +771,7 @@ function showStagesPage(container, eventId) {
 
     const header = document.createElement('div');
     header.className = 'page-header';
-    const title = document.createElement('h2');
+    const title = document.createElement('h1');
     title.className = 'page-title';
     title.textContent = event.name;
     const subtitle = document.createElement('p');
@@ -828,7 +882,7 @@ function showBattlesPage(container, eventId, stageId) {
 
     const header = document.createElement('div');
     header.className = 'page-header';
-    const title = document.createElement('h2');
+    const title = document.createElement('h1');
     title.className = 'page-title';
     title.textContent = stage.name;
     const subtitle = document.createElement('p');

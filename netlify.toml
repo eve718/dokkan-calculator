@@ -6,6 +6,37 @@
   # Keep parity with CI (.github/workflows/ci.yml uses Node 20) and the local
   # requirement in README.md: the build and the tests must run on the same major.
   NODE_VERSION = "20"
+  # The SEO generator uses Node built-ins only: do not install devDependencies
+  # (sharp/jimp/javascript-obfuscator) on the Netlify build machine. Keeps the
+  # build fast and dev-only audit findings off production.
+  NPM_FLAGS = "--omit=dev"
+
+# Security headers.
+# CSP ships in Report-Only first: violations are reported in the browser
+# console without breaking anything. It becomes the enforced header once the
+# remaining inline styles are moved to CSS classes (roadmap Sprint 4):
+# then rename it to Content-Security-Policy and drop 'unsafe-inline' from
+# style-src.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Content-Security-Policy-Report-Only = "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'"
+
+# Static images change rarely: one week of browser caching.
+[[headers]]
+  for = "/images/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+# Self-hosted fonts are immutable for the life of the file name.
+[[headers]]
+  for = "/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000"
 
 # Trailing-slash normalization is handled by Netlify Pretty URLs (enabled by
 # default): /events/1722 -> /events/1722/. Redirect rules cannot add or remove

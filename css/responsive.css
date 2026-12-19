@@ -179,6 +179,12 @@
     max-width: 100%;
   }
 
+  /* Long Dokkan event names: compact title, clamped to two lines */
+  .event-card .card-title {
+    font-size: 0.72rem;
+    line-height: 1.25;
+  }
+
   .favorites-grid {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -286,6 +292,15 @@
 
 /* --- 480px (compact phones) --- */
 @media (max-width: 480px) {
+  /* Two readable columns beat three tiny cards on phones */
+  #events-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .event-card .card-title {
+    font-size: 0.82rem;
+  }
+
   .char-inputs-grid {
     grid-template-columns: repeat(2, 1fr) !important;
     gap: 8px !important;
@@ -489,5 +504,22 @@ canvas {
 @media (max-width: 400px) {
   .dc-recent-damage-columns {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Touch devices: 44px minimum target size (WCAG 2.5.5) */
+@media (pointer: coarse) {
+  .btn,
+  .mode-btn,
+  .phase-tab,
+  .back-button,
+  .home-choice,
+  .search-input,
+  .search-clear-btn,
+  .character-inputs-section select,
+  .character-inputs-section input[type="number"],
+  .form-group input,
+  .form-group select {
+    min-height: 44px;
   }
 }
