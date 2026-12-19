@@ -656,6 +656,47 @@ check('benchmarks: "Highest Damage Bosses" lists 5 ranked, live cards', () => {
     console.log(`      (top: ${ranks.map((rank, i) => rank + ' ' + cardName(cards[i])).join(' | ')})`);
 });
 
+check('validation: out-of-range numeric fields show accessible text and clamp on blur', () => {
+    const dr = pageRoot.querySelector('#char_damage_reduction');
+    assert(!!dr, 'char_damage_reduction input missing');
+    const original = dr.value;
+    dr.value = '150';
+    dr.dispatchEvent(new EventCtor('input'));
+    const errorEl = dr.parentElement.querySelector('#char_damage_reduction-error');
+    assert(!!errorEl, 'field error element must be created next to the input');
+    assert(/between 0 and 100/.test(String(errorEl.textContent || '')),
+        `error text must describe the valid range, got "${errorEl && errorEl.textContent}"`);
+    dr.dispatchEvent(new EventCtor('blur'));
+    assert(String(dr.value) === '100', `out-of-range value must be clamped to 100 on blur, got "${dr.value}"`);
+    assert(String(errorEl.textContent || '') === '', 'error text must clear after clamping');
+    // Restore the field so later checks keep their baseline character stats.
+    dr.value = original;
+    dr.dispatchEvent(new EventCtor('input'));
+    console.log('      (range error text + clamp on blur)');
+});
+
+check('validation: DEF with thousands separators parses cleanly and errors stay inside the field wrapper', () => {
+    const defense = pageRoot.querySelector('#char_defense');
+    assert(!!defense, 'char_defense input missing');
+    const original = defense.value;
+    defense.value = '1,500,000';
+    defense.dispatchEvent(new EventCtor('input'));
+    const errorEl = defense.parentElement.querySelector('#char_defense-error');
+    assert(!!errorEl, 'DEF field error element must exist');
+    assert(String(errorEl.textContent || '') === '',
+        `DEF "1,500,000" must not raise an error, got "${errorEl.textContent}"`);
+    assert(String(defense.value) === '1,500,000',
+        `DEF value must stay comma formatted, got "${defense.value}"`);
+    assert(errorEl.parentElement === defense.parentElement,
+        'field error must live inside the field wrapper (below the input)');
+    assert(!String(errorEl.parentElement.className || '').includes('char-inputs-grid'),
+        'field error must not be a direct grid cell');
+    // Restore the baseline DEF value for later checks.
+    defense.value = original;
+    defense.dispatchEvent(new EventCtor('input'));
+    console.log('      (DEF "1,500,000" parses with commas; error stays in the field wrapper)');
+});
+
 check('benchmarks: switching back to "Recent Events" restores the 10 cards', () => {
     const subtabs = childrenByClass(findByClass(pageRoot, 'dc-subtabs'), 'dc-subtab');
     subtabs[0].dispatchEvent(new EventCtor('click'));

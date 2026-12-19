@@ -145,6 +145,15 @@ config.js → utilities.js → dist/data-obfuscated.js → dist/formulas-obfusca
 - **CI**: `.github/workflows/ci.yml` runs `npm test` on every push / pull request.
 - **Local hook**: `git config core.hooksPath .githooks` enables the fast pre-commit gate (`validate-data` + `verify-dist` + `_test-dist`).
 
+## Rollback & Backups
+
+- **Deploy rollback:** Netlify keeps every deploy; open the site's Deploys list and use *Publish deploy* on the last known-good one. Deploys are immutable, so this is instant and needs no git change.
+- **Code rollback:** `git revert <commit>` (or `git revert -m 1 <merge>` for a PR merge) and push to `main`; CI runs `npm test` and Netlify rebuilds.
+- **Local-only inputs (never committed):** `mock_data/` (DokkanDB dumps — may contain account/session data) and `scripts/output/` (wizard drafts, preview JSON, drafts). Back them up separately outside the repo.
+- **Generated at build time (gitignored):** `events/`, `damage-calculator/`, `_redirects`, `404.html`. Rebuild locally with `npm run build-seo-pages`; Netlify runs `npm run netlify-build`.
+- **Tracked build output:** `dist/data-obfuscated.js` and `dist/formulas-obfuscated.js` are committed — after editing `js/data.js` or `js/formulas.js` run `npm run obfuscate` and commit sources + `dist/`.
+- **Data dates:** `gameData.dataUpdated` (and optional per-event `updated`) drive the sitemap `lastmod`; bump them when event data actually changes, not on every commit.
+
 ## Documentation
 
 - [ROADMAP.md](ROADMAP.md) — clean URLs, SEO/SSG plan, Damage Calculator URLs, sharing and `.html` retirement policy.

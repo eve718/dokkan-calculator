@@ -1,0 +1,40 @@
+name: Report wrong data
+description: Report an incorrect ATK value, DEF effect, enemy or event detail.
+title: "[Data] "
+labels: ["data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping keep the data accurate. Please fill in the page and what looks wrong.
+        Screenshots from the game are the most useful evidence.
+  - type: input
+    id: page
+    attributes:
+      label: Page URL
+      description: Copy the URL of the page where you saw the wrong value.
+      placeholder: https://.../events/1769/17690045/176900451/
+    validations:
+      required: true
+  - type: input
+    id: boss
+    attributes:
+      label: Event / Stage / Battle / Enemy
+      placeholder: Collection of Epic Battles / Level 4 / Vs. Dabura / Dabura
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong?
+      description: The value or label currently shown, and what it should be.
+      placeholder: "Super ATK shows 5,200,000 but in game it is ..."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence (optional)
+      description: Screenshot, in-game observation or source.
+    validations:
+      required: false

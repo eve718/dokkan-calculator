@@ -87,7 +87,13 @@ check('seo: generator writes all clean route pages and expected counts', () => {
     assert(result.counts.benchmarks === 1, `benchmarks count: ${result.counts.benchmarks}`);
     assert(result.counts.total === expectedTotal, `total count: ${result.counts.total} vs ${expectedTotal}`);
     assert(result.pages.length === expectedTotal, `pages length: ${result.pages.length} vs ${expectedTotal}`);
-    assert(htmlFiles.length === expectedTotal, `index.html files on disk: ${htmlFiles.length} vs ${expectedTotal}`);
+    // /report/ and /report/thanks/ are generated too but are intentionally
+    // noindex and outside the sitemap.
+    const reportDir = path.join(tempRoot, 'report') + path.sep;
+    const routeHtmlFiles = htmlFiles.filter(file => !file.startsWith(reportDir));
+    assert(routeHtmlFiles.length === expectedTotal, `route index.html files on disk: ${routeHtmlFiles.length} vs ${expectedTotal}`);
+    assert(fs.existsSync(path.join(tempRoot, 'report', 'index.html')), '/report/index.html must be generated');
+    assert(fs.existsSync(path.join(tempRoot, 'report', 'thanks', 'index.html')), '/report/thanks/index.html must be generated');
     assert(result.sitemapEntries === expectedTotal + 1,
         `sitemap entries: ${result.sitemapEntries} vs ${expectedTotal + 1}`);
     for (const page of result.pages) {
@@ -97,7 +103,7 @@ check('seo: generator writes all clean route pages and expected counts', () => {
     console.log(`      (${expectedTotal} generated pages: 1 events list, ${sources.gameData.events.length} events, ${stageCount} stages, ${multiBattleCount} multi-battle pages, 2 DC; ${result.sitemapEntries} sitemap URLs)`);
 });
 
-check('seo: sitemap.xml uses clean canonical URLs with lastmod from js/data.js commit', () => {
+check('seo: sitemap.xml uses clean canonical URLs with per-route lastmod', () => {
     const sitemap = fs.readFileSync(result.sitemapPath, 'utf8');
     assert(!sitemap.includes('.html'), 'sitemap.xml must not contain .html URLs');
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
@@ -111,19 +117,29 @@ check('seo: sitemap.xml uses clean canonical URLs with lastmod from js/data.js c
         assert(page.routePath.endsWith('/'), `canonical route must end with slash: ${page.routePath}`);
         assert(!page.routePath.includes('.html'), `canonical route contains .html: ${page.routePath}`);
     }
+    // lastmod contract: per-event `updated` → global `dataUpdated` → git fallback.
+    const dataUpdated = /^\d{4}-\d{2}-\d{2}$/.test(String(sources.gameData.dataUpdated || ''))
+        ? String(sources.gameData.dataUpdated) : '';
     let gitDate = '';
     try {
         gitDate = execFileSync('git', ['log', '-1', '--format=%cs', '--', 'js/data.js'], {
             cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
         }).trim();
     } catch (error) { /* fallback checked via generator value */ }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(gitDate)) {
-        assert(result.lastmod === gitDate, `lastmod ${result.lastmod} must match data.js commit ${gitDate}`);
+    const globalLastmod = dataUpdated || gitDate || result.lastmod;
+    assert(result.lastmod === globalLastmod, `global lastmod ${result.lastmod} must be ${globalLastmod}`);
+    const entries = [...sitemap.matchAll(/<url>\s*<loc>([^<]+)<\/loc>\s*<lastmod>([^<]+)<\/lastmod>/g)];
+    assert(entries.length === locs.length, `sitemap entries with lastmod: ${entries.length} vs locs ${locs.length}`);
+    for (const [, loc, lastmod] of entries) {
+        assert(/^\d{4}-\d{2}-\d{2}$/.test(lastmod), `${loc}: lastmod must be YYYY-MM-DD, got ${lastmod}`);
+        const segments = loc.slice(SITE_URL.length).split('/').filter(Boolean);
+        let expected = globalLastmod;
+        if (segments[0] === 'events' && segments.length >= 2) {
+            const event = sources.gameData.events.find(e => String(e.id) === segments[1]);
+            if (event && /^\d{4}-\d{2}-\d{2}$/.test(String(event.updated || ''))) expected = String(event.updated);
+        }
+        assert(lastmod === expected, `${loc}: lastmod ${lastmod} must be ${expected}`);
     }
-    const lastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map(match => match[1]);
-    assert(lastmods.length === locs.length, `lastmod count ${lastmods.length} vs loc count ${locs.length}`);
-    assert(lastmods.every(value => value === result.lastmod && /^\d{4}-\d{2}-\d{2}$/.test(value)),
-        `all sitemap lastmod values must equal ${result.lastmod} (YYYY-MM-DD)`);
 });
 
 check('seo: generated pages have unique metadata, root-relative assets, JSON-LD and static content', () => {
@@ -407,6 +423,91 @@ check('seo schema: JSON-LD parses on home + generated pages with expected types 
         assert(forbidden.length === 0, `${route}: forbidden schema properties: ${forbidden.join(', ')}`);
     }
     console.log(`      (JSON-LD valid on index.html + ${result.pages.length} generated pages; breadcrumb/canonical consistent)`);
+});
+
+check('seo: pages preload only the latin Inter file with crossorigin (no Google Fonts, no document.write)', () => {
+    const files = [path.join(root, 'index.html'), ...result.pages.map(page => page.file)];
+    for (const file of files) {
+        const html = fs.readFileSync(file, 'utf8');
+        assert(!/fonts\.(googleapis|gstatic)\.com/.test(html), `${file}: must not reference Google Fonts`);
+        assert(!/<script>document\.write/.test(html), `${file}: document.write must be removed`);
+        assert(!/\son[a-z]+\s*=\s*"/i.test(html), `${file}: inline event handlers must be removed (CSP)`);
+        const preloads = [...html.matchAll(/<link[^>]+rel="preload"[^>]+as="font"[^>]*>/g)].map(match => match[0]);
+        assert(preloads.length >= 1, `${file}: missing font preload`);
+        for (const tag of preloads) {
+            assert(/\bcrossorigin\b/.test(tag), `${file}: font preload must use crossorigin: ${tag}`);
+            assert(/inter-latin-var\.woff2/.test(tag), `${file}: only inter-latin-var.woff2 may be preloaded: ${tag}`);
+        }
+        assert(!/inter-latin-ext-var\.woff2/.test(html), `${file}: latin-ext font must not be preloaded (unicode-range only)`);
+    }
+});
+
+check('seo: 404.html is branded, noindex, absolute-path only and outside the sitemap', () => {
+    assert(!!result.notFoundPath && fs.existsSync(result.notFoundPath), '404.html must be generated');
+    const html = fs.readFileSync(result.notFoundPath, 'utf8');
+    assert(/<meta name="robots" content="noindex, follow">/.test(html), '404.html must be noindex');
+    assert(html.includes('href="/css/style.css"') && html.includes('href="/css/theme.css"'),
+        '404.html must link root-relative CSS');
+    assert(html.includes('href="/events/"') && html.includes('href="/damage-calculator/"'),
+        '404.html must link back into the site');
+    assert(!/(?:href|src)="(?!\/|#|https?:)[^"]*"/.test(html), '404.html must use absolute paths only');
+    assert(!/<script\b/.test(html), '404.html must not load app scripts');
+    const sitemap = fs.readFileSync(result.sitemapPath, 'utf8');
+    assert(!sitemap.includes('/404'), '404.html must not be listed in the sitemap');
+});
+
+check('seo: /report/ page hosts the single static Netlify Form (noindex, outside sitemap)', () => {
+    assert(!!result.reportPath && fs.existsSync(result.reportPath), '/report/index.html must be generated');
+    const html = fs.readFileSync(result.reportPath, 'utf8');
+    assert(/<meta name="robots" content="noindex, follow">/.test(html), '/report/ must be noindex');
+    assert(/<form[^>]*name="report-data"[^>]*method="POST"[^>]*action="\/report\/thanks\/"[^>]*data-netlify="true"/.test(html),
+        '/report/ must contain the Netlify form in static HTML, posting to /report/thanks/');
+    assert(!!result.reportThanksPath && fs.existsSync(result.reportThanksPath),
+        '/report/thanks/ confirmation page must be generated');
+    const thanksHtml = fs.readFileSync(result.reportThanksPath, 'utf8');
+    assert(/<meta name="robots" content="noindex, follow">/.test(thanksHtml), '/report/thanks/ must be noindex');
+    assert(thanksHtml.includes('href="/"') && thanksHtml.includes('href="/report/"'),
+        '/report/thanks/ must link back home and to the form');
+    assert(!/<form\b/.test(thanksHtml), '/report/thanks/ must not contain a form');
+    assert(!/(?:href|src)="(?!\/|#|https?:)[^"]*"/.test(thanksHtml), '/report/thanks/ must use absolute paths only');
+    assert(/<input type="hidden" name="form-name" value="report-data">/.test(html),
+        '/report/ must include the form-name hidden input');
+    assert(/netlify-honeypot="bot-field"/.test(html) && /name="bot-field"/.test(html),
+        '/report/ must include the honeypot field');
+    assert(/name="page"/.test(html) && /name="boss"/.test(html) && /name="wrong"/.test(html),
+        '/report/ must expose page/boss/wrong fields');
+    assert(html.includes('href="https://github.com/eve718/dokkan-calculator/issues/new?template=report-data.yml"'),
+        '/report/ must keep the GitHub issue fallback link');
+    assert(html.includes('<script src="/js/report-page.js"></script>'), '/report/ must load js/report-page.js');
+    assert(fs.existsSync(path.join(root, 'js', 'report-page.js')), 'js/report-page.js must exist');
+    assert(!/(?:href|src)="(?!\/|#|https?:)[^"]*"/.test(html), '/report/ must use absolute paths only');
+    const sitemap = fs.readFileSync(result.sitemapPath, 'utf8');
+    assert(!sitemap.includes('/report/'), '/report/ must not be listed in the sitemap');
+});
+
+check('seo: data trust line and /report/ links are present in generated pages', () => {
+    const updated = String(sources.gameData.dataUpdated || '');
+    assert(/^\d{4}-\d{2}-\d{2}$/.test(updated), 'gameData.dataUpdated must be set (YYYY-MM-DD)');
+    for (const page of result.pages) {
+        const html = fs.readFileSync(page.file, 'utf8');
+        assert(html.includes(`<p class="footer-meta">Data updated <time datetime="${updated}">${updated}</time>`),
+            `${page.routePath}: missing footer trust line`);
+        assert(html.includes('<a href="/report/">Report wrong data</a>'),
+            `${page.routePath}: footer must link to /report/`);
+        if (page.bodyPage === 'enemies' || page.bodyPage === 'battles') {
+            assert(html.includes('/report/?page='), `${page.routePath}: missing Report wrong data link`);
+        }
+    }
+    const notFound = fs.readFileSync(result.notFoundPath, 'utf8');
+    assert(notFound.includes('class="footer-meta"'), '404.html should include the footer trust line');
+    const report = fs.readFileSync(result.reportPath, 'utf8');
+    assert(report.includes('class="footer-meta"'), '/report/ should include the footer trust line');
+    // Home carries the same trust line statically (no gameData needed on Home).
+    const homeHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    assert(homeHtml.includes(`<p class="footer-meta">Data updated <time datetime="${updated}">${updated}</time>`),
+        'index.html must contain the static footer trust line matching gameData.dataUpdated');
+    assert(homeHtml.includes('<a href="/report/">Report wrong data</a>'),
+        'index.html footer must link to /report/');
 });
 
 try {

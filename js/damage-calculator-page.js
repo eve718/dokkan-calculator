@@ -324,7 +324,7 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
 
     const header = document.createElement('div');
     header.className = 'page-header';
-    const title = document.createElement('h2');
+    const title = document.createElement('h1');
     title.className = 'page-title';
     title.textContent = 'Damage Calculator';
     header.appendChild(title);
@@ -336,6 +336,8 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
 
     const modeBar = document.createElement('div');
     modeBar.className = 'dc-mode-bar';
+    modeBar.setAttribute('role', 'group');
+    modeBar.setAttribute('aria-label', 'Calculator mode');
     const modeTitle = document.createElement('span');
     modeTitle.className = 'dc-mode-title';
     modeTitle.textContent = 'Calculator mode';
@@ -351,6 +353,7 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
         button.type = 'button';
         button.className = 'dc-mode-choice';
         button.textContent = mode === 'manual' ? 'Custom ATK' : 'Boss Benchmarks';
+        button.setAttribute('aria-pressed', 'false');
         modeButtons[mode] = button;
         modeBar.appendChild(button);
     });
@@ -415,7 +418,7 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
             inp.value = String(storedVal);
         }
         if (useThousands) bindThousandsFormatting(inp);
-        inp.style.cssText = 'width:100%;padding:10px;background:var(--color-bg);border:1px solid var(--color-border);border-radius:6px;color:var(--color-text);font-family:inherit;font-size:0.9rem;-moz-appearance:textfield';
+        inp.style.cssText = 'width:100%;padding:10px;background:var(--color-bg);border:1px solid var(--color-border);border-radius:6px;color:var(--color-text);font-family:inherit;font-size:max(16px,0.9rem);-moz-appearance:textfield';
         g.appendChild(inp);
         return { g, inp };
     }
@@ -436,6 +439,7 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
 
         // Compact toggle track (32×18)
         const track = document.createElement('div');
+        track.className = 'char-toggle-track';
         track.style.cssText = 'flex-shrink:0;width:32px;height:18px;border-radius:9px;border:1.5px solid rgba(99,179,237,0.5);background:' + (isChecked ? 'rgba(99,179,237,0.6)' : 'rgba(45,55,72,0.8)') + ';position:relative;transition:background 0.2s;cursor:pointer';
         const thumb = document.createElement('div');
         thumb.style.cssText = 'position:absolute;top:1px;left:' + (isChecked ? '13px' : '1px') + ';width:14px;height:14px;border-radius:50%;background:' + (isChecked ? '#63b3ed' : '#a0aec0') + ';transition:left 0.2s,background 0.2s';
@@ -491,11 +495,30 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
     critRow.appendChild(defIgnoreGroup);
 
     [atkGroup, defLowerGroup, critRow].forEach(g => enemyGrid.appendChild(g));
+    // Unified range validation + clamp (same helper as enemy/character fields)
+    const dcNumericRanges = {
+        dc_enemy_atk: { min: 0, max: Infinity },
+        dc_enemy_def_lower: { min: 0, max: 100 },
+        dc_enemy_def_ignore: { min: 0, max: 100 },
+    };
     [atkInput, defLowerInput, defIgnoreInput].forEach(el => {
-        el.addEventListener('input', () => {
-            syncManualStateAndUrl();
-            runCalculation();
-        });
+        const range = dcNumericRanges[el.id] || { min: 0, max: Infinity };
+        if (typeof bindRangeValidation === 'function') {
+            bindRangeValidation(el, {
+                min: range.min,
+                max: range.max,
+                defaultValue: 0,
+                onValid: () => {
+                    syncManualStateAndUrl();
+                    runCalculation();
+                },
+            });
+        } else {
+            el.addEventListener('input', () => {
+                syncManualStateAndUrl();
+                runCalculation();
+            });
+        }
     });
     critInput.addEventListener('change', () => {
         syncManualStateAndUrl();
@@ -872,7 +895,10 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
             NavigationState.currentDcMode = mode;
         }
         if (typeof updateBreadcrumb === 'function') updateBreadcrumb();
-        Object.entries(modeButtons).forEach(([key, button]) => button.classList.toggle('active', key === mode));
+        Object.entries(modeButtons).forEach(([key, button]) => {
+            button.classList.toggle('active', key === mode);
+            button.setAttribute('aria-pressed', key === mode ? 'true' : 'false');
+        });
         const manual = mode === 'manual';
         enemyPanel.style.display = manual ? '' : 'none';
         resultsSection.style.display = manual ? '' : 'none';

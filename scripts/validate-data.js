@@ -167,6 +167,19 @@ for (const enemy of enemies) {
 
 if (duplicateIds.length) failures.push(`duplicate enemy IDs: ${duplicateIds.join(', ')}`);
 
+// dataUpdated / per-event updated: optional ISO dates (YYYY-MM-DD) used for the
+// sitemap lastmod and the UI trust line.
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+if (context.gameData && context.gameData.dataUpdated !== undefined
+    && !isoDatePattern.test(String(context.gameData.dataUpdated))) {
+    failures.push(`dataUpdated must be an ISO date (YYYY-MM-DD), got "${context.gameData.dataUpdated}"`);
+}
+for (const event of (context.gameData && context.gameData.events) || []) {
+    if (event && event.updated !== undefined && !isoDatePattern.test(String(event.updated))) {
+        failures.push(`event ${event.id}: updated must be an ISO date (YYYY-MM-DD), got "${event.updated}"`);
+    }
+}
+
 const usedFormulas = new Set(enemies.map(enemy => String(enemy.formula)));
 const unusedFormulas = Object.keys(context.formulaFunctions).filter(key => !usedFormulas.has(String(key)));
 if (unusedFormulas.length) failures.push(`unused formula keys in js/formulas.js: ${unusedFormulas.join(', ')}`);

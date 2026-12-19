@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      # Obfuscator majors can change the string-array encoding and the Brotli
+      # weight of dist/*: bump them manually after npm test (verify-dist /
+      # _test-dist) and a Brotli size comparison.
+      - dependency-name: "javascript-obfuscator"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "chore(ci)"
