@@ -39,15 +39,36 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
 
     const header = document.createElement('div');
     header.className = 'page-header';
-    const title = document.createElement('h2');
+    const title = document.createElement('h1');
     title.className = 'page-title';
-    title.textContent = event.name;
+    // Same hierarchy as the static SEO page: the boss/stage is the H1,
+    // the event name is supporting context in the subtitle.
+    title.textContent = singleBattle ? stage.name : (battle.name || stage.name);
     const subtitle = document.createElement('p');
     subtitle.className = 'page-subtitle';
-    subtitle.textContent = singleBattle ? stage.name : `${stage.name} · ${battle.name}`;
+    const phaseTotal = (battle.phases || []).length;
+    subtitle.textContent = singleBattle
+        ? `${event.name} · 1 battle · ${phaseTotal} phase${phaseTotal === 1 ? '' : 's'}`
+        : `${event.name} · ${stage.name} · ${phaseTotal} phase${phaseTotal === 1 ? '' : 's'}`;
     header.appendChild(title);
     header.appendChild(subtitle);
     container.appendChild(header);
+
+    // Data trust block: default-scenario note + "Report wrong data" link
+    // (the /report/ page carries the single static Netlify Form).
+    const calcNote = document.createElement('p');
+    calcNote.className = 'calc-note';
+    calcNote.textContent = 'ATK values are calculated at the default scenario inputs — change the inputs to update every attack.';
+    container.appendChild(calcNote);
+
+    const reportLine = document.createElement('p');
+    reportLine.className = 'report-data';
+    const reportLink = document.createElement('a');
+    const pagePath = (typeof location !== 'undefined' && location && location.pathname) ? location.pathname : '/';
+    reportLink.href = `/report/?page=${encodeURIComponent(pagePath)}&boss=${encodeURIComponent(title.textContent || '')}`;
+    reportLink.textContent = 'Report wrong data';
+    reportLine.appendChild(reportLink);
+    container.appendChild(reportLine);
 
     const backButton = document.createElement('a');
     backButton.className = 'back-button';
@@ -75,6 +96,10 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
     // Create phase selection tabs (single row layout)
     const enemyFormsContainer = document.createElement('div');
     enemyFormsContainer.id = 'enemy-forms-container';
+    enemyFormsContainer.setAttribute('role', 'tabpanel');
+    if (battle.phases.length > 1) {
+        enemyFormsContainer.setAttribute('aria-labelledby', `phase-tab-${(phaseId || (battle.phases[0] && battle.phases[0].id))}`);
+    }
 
     // Create phase header container with tabs and buttons
     const phaseTabsContainer = document.createElement('div');
@@ -84,14 +109,39 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
         // Multi-phase: show all phase tabs in single centered row
         const phasesRow = document.createElement('div');
         phasesRow.className = 'phases-row';
+        phasesRow.setAttribute('role', 'tablist');
+        phasesRow.setAttribute('aria-label', 'Battle phases');
         
         battle.phases.forEach((phase, index) => {
             const tab = document.createElement('button');
             tab.className = `phase-tab ${index === 0 ? 'active' : ''}`;
+            tab.setAttribute('role', 'tab');
+            tab.id = `phase-tab-${phase.id}`;
+            tab.setAttribute('aria-controls', 'enemy-forms-container');
             const phaseNumber = index + 1;
             tab.textContent = `Phase ${phaseNumber}`;
             tab.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
+            tab.tabIndex = index === 0 ? 0 : -1;   // roving tabindex: only the active tab is in the tab order
             tab.dataset.phaseId = phase.id;
+
+            // WAI-ARIA tabs pattern: ArrowLeft/ArrowRight cycle, Home/End jump.
+            tab.addEventListener('keydown', (event) => {
+                const key = event && event.key;
+                if (!key || ['ArrowRight', 'ArrowLeft', 'Home', 'End'].indexOf(key) === -1) return;
+                if (typeof event.preventDefault === 'function') event.preventDefault();
+                const tabs = Array.from(phasesRow.children || []);
+                const currentIndex = tabs.indexOf(tab);
+                let nextIndex = currentIndex;
+                if (key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
+                else if (key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+                else if (key === 'Home') nextIndex = 0;
+                else if (key === 'End') nextIndex = tabs.length - 1;
+                const nextTab = tabs[nextIndex];
+                if (nextTab && nextTab !== tab) {
+                    if (typeof nextTab.focus === 'function') nextTab.focus();
+                    if (typeof nextTab.click === 'function') nextTab.click();
+                }
+            });
             
             tab.addEventListener('click', () => {
                 // Capture current phase inputs before switching
@@ -105,13 +155,17 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
                     }
                 }
 
-                // Update active tab
+                // Update active tab (visual + roving tabindex)
                 document.querySelectorAll('.phase-tab').forEach(t => {
                     t.classList.remove('active');
                     t.setAttribute('aria-selected', 'false');
+                    t.tabIndex = -1;
                 });
                 tab.classList.add('active');
                 tab.setAttribute('aria-selected', 'true');
+                tab.tabIndex = 0;
+                const tabPanel = document.getElementById('enemy-forms-container');
+                if (tabPanel) tabPanel.setAttribute('aria-labelledby', `phase-tab-${phase.id}`);
 
                 // Keep the phase in the URL so reloads/shared links reopen it
                 activePhaseId = phase.id;
@@ -177,6 +231,7 @@ function showEnemiesPage(container, eventId, stageId, battleId, phaseId = null, 
                 const active = tab.dataset.phaseId === initialPhase.id;
                 tab.classList.toggle('active', active);
                 tab.setAttribute('aria-selected', active ? 'true' : 'false');
+                tab.tabIndex = active ? 0 : -1;
             });
         }
     }
@@ -551,6 +606,9 @@ function createEnemyForm(container, enemy, phase) {
     const resultsValues = document.createElement('div');
     resultsValues.className = 'results-values';
     resultsValues.id = `results-values-${enemy.id}`;
+    resultsValues.setAttribute('role', 'status');
+    resultsValues.setAttribute('aria-live', 'polite');
+    resultsValues.setAttribute('aria-atomic', 'true');
     resultsCard.appendChild(resultsValues);
 
     // Create results action buttons
@@ -932,6 +990,7 @@ function createInputField(ownerId, input, onRecalc, restoreValue = undefined) {
         hiddenCheck.style.clip = 'rect(0 0 0 0)';
 
         const track = document.createElement('div');
+        track.className = 'char-toggle-track';
         track.style.flexShrink = '0';
         track.style.width = '36px';
         track.style.height = '20px';

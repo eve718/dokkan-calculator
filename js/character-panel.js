@@ -226,7 +226,7 @@ function renderCharacterInputs(grid) {
             inputEl.style.borderRadius = '6px';
             inputEl.style.color = 'var(--color-text)';
             inputEl.style.fontFamily = 'inherit';
-            inputEl.style.fontSize = '0.9rem';
+            inputEl.style.fontSize = 'max(16px, 0.9rem)';
             inputEl.style.MozAppearance = 'textfield';
             inputGroup.appendChild(label);
             inputGroup.appendChild(inputEl);
@@ -270,8 +270,22 @@ function readCharacterInputs(elements = null) {
 function bindCharacterInput(element, onChange) {
     if (!element) return;
     const isToggle = element.type === 'checkbox' || element.tagName === 'SELECT';
-    element.addEventListener(isToggle ? 'change' : 'input', () => {
+    const saveAndNotify = () => {
         storeCharacterValue(element);
         if (typeof onChange === 'function') onChange(element);
-    });
+    };
+    const fieldDef = (typeof CHARACTER_FIELDS !== 'undefined')
+        ? CHARACTER_FIELDS.find(field => field.id === element.id)
+        : null;
+    // Numeric character fields share the unified range validation + clamp.
+    if (!isToggle && fieldDef && fieldDef.type === 'number' && typeof bindRangeValidation === 'function') {
+        bindRangeValidation(element, {
+            min: fieldDef.min === undefined ? 0 : fieldDef.min,
+            max: fieldDef.max === undefined ? Infinity : fieldDef.max,
+            defaultValue: fieldDef.default === undefined ? 0 : fieldDef.default,
+            onValid: saveAndNotify,
+        });
+        return;
+    }
+    element.addEventListener(isToggle ? 'change' : 'input', saveAndNotify);
 }

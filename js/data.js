@@ -17,6 +17,10 @@
 
 // Data structure for events, stages, and enemies
 const gameData = {
+    // Last day the data was actually updated (YYYY-MM-DD). Drives the sitemap
+    // lastmod (unless an event sets its own `updated`) and the UI trust line.
+    // Bump it when event data changes — not on every commit.
+    dataUpdated: '2026-12-17',
     events: [
         {
             id: "1722",
