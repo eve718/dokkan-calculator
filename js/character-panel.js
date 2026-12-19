@@ -110,14 +110,14 @@ function createCharacterTooltip(text) {
 
     const tipBox = document.createElement('span');
     tipBox.textContent = text;
-    tipBox.style.cssText = [
+    applyStyleText(tipBox, [
         'position:absolute', 'bottom:calc(100% + 6px)', 'left:50%', 'transform:translateX(-50%)',
         'width:min(260px, 80vw)', 'background:#1a202c', 'color:#e2e8f0', 'font-size:0.78rem',
         'line-height:1.5', 'padding:8px 10px', 'border-radius:6px',
         'border:1px solid rgba(99,179,237,0.25)', 'box-shadow:0 4px 12px rgba(0,0,0,0.5)',
         'pointer-events:none', 'opacity:0', 'z-index:100', 'white-space:normal',
         'text-align:left', 'font-weight:400', 'letter-spacing:normal',
-    ].join(';');
+    ].join(';'));
 
     helpIcon.addEventListener('mouseenter', () => { tipBox.style.opacity = '1'; });
     helpIcon.addEventListener('mouseleave', () => { tipBox.style.opacity = '0'; });
@@ -188,14 +188,14 @@ function renderCharacterInputs(grid) {
         if (field.type === 'select') {
             inputEl = document.createElement('select');
             inputEl.id = field.id;
-            inputEl.style.cssText = [
+            applyStyleText(inputEl, [
                 'width:100%', 'padding:10px 32px 10px 12px', 'background:var(--color-bg)',
                 'border:1.5px solid var(--color-border)', 'border-radius:6px', 'color:var(--color-text)',
                 'font-family:inherit', 'font-size:max(16px,0.9rem)', 'cursor:pointer',
                 '-webkit-appearance:none', 'appearance:none',
                 'background-repeat:no-repeat', 'background-position:right 10px center',
                 'min-height:40px', 'touch-action:manipulation',
-            ].join(';');
+            ].join(';'));
             field.options.forEach(opt => {
                 const optionEl = document.createElement('option');
                 optionEl.value = opt;
@@ -221,13 +221,13 @@ function renderCharacterInputs(grid) {
             inputEl.id = field.id;
             inputEl.checked = isChecked;
             inputEl.setAttribute('aria-label', field.label);
-            inputEl.style.cssText = 'position:absolute;opacity:0;pointer-events:none;width:0;height:0;margin:0';
+            applyStyleText(inputEl, 'position:absolute;opacity:0;pointer-events:none;width:0;height:0;margin:0');
 
             const track = document.createElement('div');
             track.className = 'char-toggle-track';
-            track.style.cssText = 'flex-shrink:0;width:40px;height:22px;border-radius:11px;border:1.5px solid rgba(99,179,237,0.5);background:' + (isChecked ? 'rgba(99,179,237,0.6)' : 'rgba(45,55,72,0.8)') + ';position:relative;transition:background-color 0.2s ease;cursor:pointer';
+            applyStyleText(track, 'flex-shrink:0;width:40px;height:22px;border-radius:11px;border:1.5px solid rgba(99,179,237,0.5);background:' + (isChecked ? 'rgba(99,179,237,0.6)' : 'rgba(45,55,72,0.8)') + ';position:relative;transition:background-color 0.2s ease;cursor:pointer');
             const thumb = document.createElement('div');
-            thumb.style.cssText = 'position:absolute;top:2px;left:' + (isChecked ? '18px' : '2px') + ';width:16px;height:16px;border-radius:50%;background:' + (isChecked ? '#63b3ed' : '#a0aec0') + ';transition:left 0.2s ease,background-color 0.2s ease';
+            applyStyleText(thumb, 'position:absolute;top:2px;left:' + (isChecked ? '18px' : '2px') + ';width:16px;height:16px;border-radius:50%;background:' + (isChecked ? '#63b3ed' : '#a0aec0') + ';transition:left 0.2s ease,background-color 0.2s ease');
             track.appendChild(thumb);
 
             label.textContent = field.label;

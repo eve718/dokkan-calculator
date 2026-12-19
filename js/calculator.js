@@ -1064,7 +1064,7 @@ function renderStandaloneDamageResults(container, results, isCrit) {
 
     if (isCrit) {
         const critNote = document.createElement('p');
-        critNote.style.cssText = 'font-size:0.75rem;color:var(--color-text-muted);margin-bottom:12px;line-height:1.5';
+        applyStyleText(critNote, 'font-size:0.75rem;color:var(--color-text-muted);margin-bottom:12px;line-height:1.5');
         critNote.textContent = '\u24D8 Crit active: enemy ATK \u00D71.5. DEF ignore already applied to values.';
         container.appendChild(critNote);
     }

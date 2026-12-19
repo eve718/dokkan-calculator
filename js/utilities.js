@@ -15,6 +15,27 @@ const INFO_ICON_SVG = '<svg class="info-icon" viewBox="0 0 16 16" width="14" hei
     + '<rect x="7.2" y="6.6" width="1.6" height="4.7" rx="0.8" fill="currentColor"/>'
     + '</svg>';
 
+/**
+ * Apply an inline style string through CSSOM property setters.
+ * CSP-safe: style-src 'self' allows CSSOM mutations (setProperty) and blocks
+ * style="" attribute parsing, so inline styles go through this helper instead
+ * of assigning the cssText property directly.
+ */
+function applyStyleText(element, cssText) {
+    if (!element || !element.style || typeof cssText !== 'string') return;
+    cssText.split(';').forEach(declaration => {
+        const idx = declaration.indexOf(':');
+        if (idx === -1) return;
+        const prop = declaration.slice(0, idx).trim();
+        const value = declaration.slice(idx + 1).trim();
+        if (!prop || !value) return;
+        try {
+            if (typeof element.style.setProperty === 'function') element.style.setProperty(prop, value);
+            else element.style[prop] = value;
+        } catch (error) { /* ignore invalid declaration */ }
+    });
+}
+
 const ClipboardOps = {
     /**
      * Copy text to clipboard with visual feedback

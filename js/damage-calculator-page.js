@@ -418,7 +418,7 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
             inp.value = String(storedVal);
         }
         if (useThousands) bindThousandsFormatting(inp);
-        inp.style.cssText = 'width:100%;padding:10px;background:var(--color-bg);border:1px solid var(--color-border);border-radius:6px;color:var(--color-text);font-family:inherit;font-size:max(16px,0.9rem);-moz-appearance:textfield';
+        applyStyleText(inp, 'width:100%;padding:10px;background:var(--color-bg);border:1px solid var(--color-border);border-radius:6px;color:var(--color-text);font-family:inherit;font-size:max(16px,0.9rem);-moz-appearance:textfield');
         g.appendChild(inp);
         return { g, inp };
     }
@@ -428,27 +428,27 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
         const isChecked = storedVal === true;
         const g = document.createElement('div');
         g.className = 'dc-input-group dc-check-group';
-        g.style.cssText = 'flex-direction:row;align-items:center;gap:8px;padding:6px 10px;background:' + (isChecked ? 'rgba(99,179,237,0.12)' : 'rgba(99,179,237,0.05)') + ';border:1px solid ' + (isChecked ? 'rgba(99,179,237,0.45)' : 'rgba(99,179,237,0.2)') + ';border-radius:8px;cursor:pointer';
+        applyStyleText(g, 'flex-direction:row;align-items:center;gap:8px;padding:6px 10px;background:' + (isChecked ? 'rgba(99,179,237,0.12)' : 'rgba(99,179,237,0.05)') + ';border:1px solid ' + (isChecked ? 'rgba(99,179,237,0.45)' : 'rgba(99,179,237,0.2)') + ';border-radius:8px;cursor:pointer');
 
         // Hidden real checkbox
         const inp = document.createElement('input');
         inp.type = 'checkbox';
         inp.id = id;
         inp.checked = isChecked;
-        inp.style.cssText = 'position:absolute;opacity:0;pointer-events:none;width:0;height:0';
+        applyStyleText(inp, 'position:absolute;opacity:0;pointer-events:none;width:0;height:0');
 
         // Compact toggle track (32×18)
         const track = document.createElement('div');
         track.className = 'char-toggle-track';
-        track.style.cssText = 'flex-shrink:0;width:32px;height:18px;border-radius:9px;border:1.5px solid rgba(99,179,237,0.5);background:' + (isChecked ? 'rgba(99,179,237,0.6)' : 'rgba(45,55,72,0.8)') + ';position:relative;transition:background 0.2s;cursor:pointer';
+        applyStyleText(track, 'flex-shrink:0;width:32px;height:18px;border-radius:9px;border:1.5px solid rgba(99,179,237,0.5);background:' + (isChecked ? 'rgba(99,179,237,0.6)' : 'rgba(45,55,72,0.8)') + ';position:relative;transition:background 0.2s;cursor:pointer');
         const thumb = document.createElement('div');
-        thumb.style.cssText = 'position:absolute;top:1px;left:' + (isChecked ? '13px' : '1px') + ';width:14px;height:14px;border-radius:50%;background:' + (isChecked ? '#63b3ed' : '#a0aec0') + ';transition:left 0.2s,background 0.2s';
+        applyStyleText(thumb, 'position:absolute;top:1px;left:' + (isChecked ? '13px' : '1px') + ';width:14px;height:14px;border-radius:50%;background:' + (isChecked ? '#63b3ed' : '#a0aec0') + ';transition:left 0.2s,background 0.2s');
         track.appendChild(thumb);
 
         const lbl = document.createElement('label');
         lbl.htmlFor = id;
         lbl.textContent = labelText;
-        lbl.style.cssText = 'margin:0;cursor:pointer;user-select:none;font-size:0.82rem;font-weight:' + (isChecked ? '600' : '500') + ';color:' + (isChecked ? 'var(--color-accent)' : 'var(--color-text-muted)') + ';transition:color 0.2s,font-weight 0.2s';
+        applyStyleText(lbl, 'margin:0;cursor:pointer;user-select:none;font-size:0.82rem;font-weight:' + (isChecked ? '600' : '500') + ';color:' + (isChecked ? 'var(--color-accent)' : 'var(--color-text-muted)') + ';transition:color 0.2s,font-weight 0.2s');
 
         const update = (checked) => {
             inp.checked = checked;
@@ -490,7 +490,7 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
 
     // Crit toggle and DEF-ignore side-by-side in one grid row
     const critRow = document.createElement('div');
-    critRow.style.cssText = 'grid-column:1/-1;display:flex;gap:10px;align-items:flex-end';
+    applyStyleText(critRow, 'grid-column:1/-1;display:flex;gap:10px;align-items:flex-end');
     critRow.appendChild(critGroup);
     critRow.appendChild(defIgnoreGroup);
 
@@ -576,7 +576,7 @@ function showDamageCalculatorPage(container, initialMode = 'manual') {
 
     // DEF note — same as My Damage mode
     const defNote = document.createElement('p');
-    defNote.style.cssText = 'margin:12px 0 0 0;font-size:0.75rem;color:var(--color-text-muted);line-height:1.5';
+    applyStyleText(defNote, 'margin:12px 0 0 0;font-size:0.75rem;color:var(--color-text-muted);line-height:1.5');
     defNote.innerHTML = '<span class="def-note-icon">' + INFO_ICON_SVG + '</span> The defense shown in battle is not always accurate. Calculate yours at <a class="def-note-link" href="https://dokkanstats.com/en/defcalculator/" target="_blank" rel="noopener noreferrer">dokkanstats.com</a>.';
     charPanel.appendChild(defNote);
 
