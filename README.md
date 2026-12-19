@@ -76,7 +76,7 @@ A free calculator for Dragon Ball Z Dokkan Battle players. Look up any boss's AT
 ## Development
 
 ### Prerequisites
-- Node.js 18+ (CI uses Node 20)
+- Node.js 20 (same major as CI and the Netlify build environment)
 - npm (only for obfuscation / OG image; the test suite uses Node built-ins only)
 
 ### Setup

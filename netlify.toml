@@ -3,7 +3,9 @@
   command = "npm run netlify-build"
 
 [build.environment]
-  NODE_VERSION = "16"
+  # Keep parity with CI (.github/workflows/ci.yml uses Node 20) and the local
+  # requirement in README.md: the build and the tests must run on the same major.
+  NODE_VERSION = "20"
 
 # Trailing-slash normalization is handled by Netlify Pretty URLs (enabled by
 # default): /events/1722 -> /events/1722/. Redirect rules cannot add or remove
